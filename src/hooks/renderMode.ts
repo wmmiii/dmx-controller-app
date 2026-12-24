@@ -6,6 +6,15 @@ import { setRenderMode } from '../system_interfaces/engine';
 
 let modeLock = Promise.resolve();
 
+function queueRenderMode(
+  renderMode: MessageInitShape<typeof RenderModeSchema>,
+) {
+  modeLock = modeLock
+    .then(() => setRenderMode(create(RenderModeSchema, renderMode)))
+    // A rejection left in the chain would block every later mode change.
+    .catch((err) => console.error('Failed to set render mode:', err));
+}
+
 export function useRenderMode(
   renderMode: MessageInitShape<typeof RenderModeSchema>,
   deps: unknown[],
@@ -14,25 +23,14 @@ export function useRenderMode(
   // dependency change should transition straight to the new mode, not flash
   // through blackout on the way.
   useEffect(() => {
-    modeLock = modeLock.then(() =>
-      setRenderMode(create(RenderModeSchema, renderMode)),
-    );
+    queueRenderMode(renderMode);
   }, deps);
 
   // Blackout only when the owner unmounts, so nothing keeps rendering after the
   // page/component that set the mode is gone.
   useEffect(() => {
     return () => {
-      modeLock = modeLock.then(() =>
-        setRenderMode(
-          create(RenderModeSchema, {
-            mode: {
-              case: 'blackout',
-              value: {},
-            },
-          }),
-        ),
-      );
+      queueRenderMode({ mode: { case: 'blackout', value: {} } });
     };
   }, []);
 }

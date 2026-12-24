@@ -821,12 +821,12 @@ function PresetEffectDetails({
               mode="degree"
               value={effect.minPan}
               onChange={(v) => {
-                effect.minPan = v;
+                effect.minPan = Math.round(v);
                 update();
               }}
               onFinalize={(v) => {
-                effect.minPan = v;
-                save(`Set effect min pan to ${v}.`);
+                effect.minPan = Math.round(v);
+                save(`Set effect min pan to ${effect.minPan}.`);
               }}
             />
           </label>
@@ -836,12 +836,12 @@ function PresetEffectDetails({
               mode="degree"
               value={effect.maxPan}
               onChange={(v) => {
-                effect.maxPan = v;
+                effect.maxPan = Math.round(v);
                 update();
               }}
               onFinalize={(v) => {
-                effect.maxPan = v;
-                save(`Set effect max pan to ${v}.`);
+                effect.maxPan = Math.round(v);
+                save(`Set effect max pan to ${effect.maxPan}.`);
               }}
             />
           </label>
@@ -851,12 +851,12 @@ function PresetEffectDetails({
               mode="degree"
               value={effect.minTilt}
               onChange={(v) => {
-                effect.minTilt = v;
+                effect.minTilt = Math.round(v);
                 update();
               }}
               onFinalize={(v) => {
-                effect.minTilt = v;
-                save(`Set effect min tilt to ${v}.`);
+                effect.minTilt = Math.round(v);
+                save(`Set effect min tilt to ${effect.minTilt}.`);
               }}
             />
           </label>
@@ -866,12 +866,12 @@ function PresetEffectDetails({
               mode="degree"
               value={effect.maxTilt}
               onChange={(v) => {
-                effect.maxTilt = v;
+                effect.maxTilt = Math.round(v);
                 update();
               }}
               onFinalize={(v) => {
-                effect.maxTilt = v;
-                save(`Set effect max tilt to ${v}.`);
+                effect.maxTilt = Math.round(v);
+                save(`Set effect max tilt to ${effect.maxTilt}.`);
               }}
             />
           </label>

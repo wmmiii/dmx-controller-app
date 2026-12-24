@@ -59,6 +59,13 @@ export function DmxFixtureList({
   } | null>(null);
   const [highlightDrop, setHighlightDrop] = useState(false);
 
+  // Undo can remove the profile or mode that is open in the dialog.
+  const selectedDefinition =
+    selectedId &&
+    project.fixtureDefinitions?.dmxFixtureDefinitions[
+      selectedId.definition.toString()
+    ];
+
   return (
     <div
       className={clsx(className, styles.fixtureDefinitionList, {
@@ -187,7 +194,7 @@ export function DmxFixtureList({
         </a>
         &nbsp;onto this pane to quickly import profiles.
       </p>
-      {selectedId && (
+      {selectedId && selectedDefinition?.modes[selectedId.mode] && (
         <EditDefinitionDialog
           debugOutputId={outputId}
           id={selectedId}
@@ -199,11 +206,6 @@ export function DmxFixtureList({
           }}
           close={() => setSelectedId(null)}
           deleteDefinition={() => {
-            const id = selectedId?.toString();
-            if (id == null) {
-              return;
-            }
-
             const existing = Object.values(project.patches)
               .flatMap((p) => Object.values(p.outputs))
               .filter(
@@ -228,10 +230,11 @@ export function DmxFixtureList({
               return;
             }
 
-            const name =
-              project.fixtureDefinitions?.dmxFixtureDefinitions[id].name;
-            delete project.fixtureDefinitions?.dmxFixtureDefinitions[id];
-            save(`Delete fixture profile ${name}.`);
+            delete project.fixtureDefinitions?.dmxFixtureDefinitions[
+              selectedId.definition.toString()
+            ];
+            setSelectedId(null);
+            save(`Delete fixture profile ${selectedDefinition.name}.`);
           }}
         />
       )}
@@ -260,11 +263,12 @@ function EditDefinitionDialog({
   const [wheelChannel, setWheelChannel] = useState<number | null>(null);
 
   useEffect(() => {
-    const testValues: number[] = new Array(mode.numChannels).fill(0);
-    Object.entries(mode.channels).forEach(([i, c]) => {
-      testValues[parseInt(i) - 1 + testIndex] = c.defaultValue ?? 0;
-    });
-    setTestValues(testValues);
+    setTestValues(
+      Array.from(
+        { length: mode.numChannels },
+        (_, i) => mode.channels[i + 1]?.defaultValue ?? 0,
+      ),
+    );
   }, [setTestValues]);
 
   useRenderMode(
@@ -492,45 +496,42 @@ function EditDefinitionDialog({
 
                       const channel = mode.channels[index];
 
-                      if (
-                        isAngleChannel(newType) &&
-                        channel.mapping.case !== 'angleMapping'
-                      ) {
-                        channel.mapping = {
-                          case: 'angleMapping',
-                          value: create(
-                            DmxFixtureDefinition_Channel_AngleMappingSchema,
-                            {
-                              minDegrees: 0,
-                              maxDegrees: 360,
-                            },
-                          ),
-                        };
-                      } else if (
-                        isAmountChannel(newType) &&
-                        channel.mapping.case !== 'amountMapping'
-                      ) {
-                        channel.mapping = {
-                          case: 'amountMapping',
-                          value: create(
-                            DmxFixtureDefinition_Channel_AmountMappingSchema,
-                            {
-                              minValue: 0,
-                              maxValue: 255,
-                            },
-                          ),
-                        };
-                      } else if (
-                        newType === 'color_wheel' &&
-                        channel.mapping.case !== 'colorWheelMapping'
-                      ) {
-                        channel.mapping = {
-                          case: 'colorWheelMapping',
-                          value: create(
-                            DmxFixtureDefinition_Channel_ColorWheelMappingSchema,
-                            {},
-                          ),
-                        };
+                      if (isAngleChannel(newType)) {
+                        if (channel.mapping.case !== 'angleMapping') {
+                          channel.mapping = {
+                            case: 'angleMapping',
+                            value: create(
+                              DmxFixtureDefinition_Channel_AngleMappingSchema,
+                              {
+                                minDegrees: 0,
+                                maxDegrees: 360,
+                              },
+                            ),
+                          };
+                        }
+                      } else if (isAmountChannel(newType)) {
+                        if (channel.mapping.case !== 'amountMapping') {
+                          channel.mapping = {
+                            case: 'amountMapping',
+                            value: create(
+                              DmxFixtureDefinition_Channel_AmountMappingSchema,
+                              {
+                                minValue: 0,
+                                maxValue: 255,
+                              },
+                            ),
+                          };
+                        }
+                      } else if (newType === 'color_wheel') {
+                        if (channel.mapping.case !== 'colorWheelMapping') {
+                          channel.mapping = {
+                            case: 'colorWheelMapping',
+                            value: create(
+                              DmxFixtureDefinition_Channel_ColorWheelMappingSchema,
+                              {},
+                            ),
+                          };
+                        }
                       } else if (channel.mapping.case != undefined) {
                         channel.mapping = {
                           case: undefined,
@@ -582,10 +583,11 @@ function EditDefinitionDialog({
                     mode="dmx"
                     value={testValues[i] || 0}
                     onFinalize={(v) => {
-                      setTestValues((testValues) => {
-                        testValues[i] = v;
-                        return [...testValues];
-                      });
+                      setTestValues((testValues) =>
+                        Array.from({ length: mode.numChannels }, (_, j) =>
+                          j === i ? v : (testValues[j] ?? 0),
+                        ),
+                      );
                     }}
                   />
                 </td>
@@ -630,12 +632,12 @@ function ChannelMapping({
               value={mapping.value.minDegrees}
               onChange={(v) => {
                 if (mapping.case === 'angleMapping') {
-                  mapping.value.minDegrees = v;
+                  mapping.value.minDegrees = Math.round(v);
                 }
                 update();
               }}
               onFinalize={(v) =>
-                save(`Set channel ${index} min degrees to ${v}.`)
+                save(`Set channel ${index} min degrees to ${Math.round(v)}.`)
               }
             />
           </td>
@@ -645,12 +647,12 @@ function ChannelMapping({
               value={mapping.value.maxDegrees}
               onChange={(v) => {
                 if (mapping.case === 'angleMapping') {
-                  mapping.value.maxDegrees = v;
+                  mapping.value.maxDegrees = Math.round(v);
                 }
                 update();
               }}
               onFinalize={(v) =>
-                save(`Set channel ${index} max degrees to ${v}.`)
+                save(`Set channel ${index} max degrees to ${Math.round(v)}.`)
               }
             />
           </td>
@@ -737,7 +739,7 @@ function ColorWheelEditor({ wheel, onClose }: ColorWheelEditorProps) {
               <tr key={i}>
                 <td>
                   <NumberInput
-                    mode="dmx_channel"
+                    mode="dmx"
                     value={c.value}
                     onChange={(value) => {
                       c.value = value;
@@ -786,7 +788,7 @@ function ColorWheelEditor({ wheel, onClose }: ColorWheelEditorProps) {
                       DmxFixtureDefinition_Channel_ColorWheelMapping_ColorWheelColorSchema,
                       {
                         name: 'New color',
-                        value: 512,
+                        value: 255,
                         color: {
                           red: 1,
                           green: 1,

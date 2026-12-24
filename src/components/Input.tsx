@@ -28,11 +28,11 @@ export function TextInput({ value, onChange }: TextInputProps): JSX.Element {
 
   useEffect(() => setInput(String(value)), [value]);
 
-  const flushValue = useCallback(() => {
+  const flushValue = () => {
     if (input !== value) {
       onChange(input);
     }
-  }, [input]);
+  };
 
   return (
     <input
@@ -365,24 +365,27 @@ export function NumberInput({
     [integer, min, max, normalized],
   );
 
-  // Clamp internal value to valid range
-  const clamp = useCallback(
-    (v: number): number => {
-      if (normalized) {
-        return Math.max(0, Math.min(1, v));
-      }
-      return Math.max(min, Math.min(max, v));
-    },
-    [normalized, min, max],
-  );
-
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [input, setInput] = useState(String(mapToDisplay(value)));
 
-  // Re-sync display string when the external value or display config changes.
-  useEffect(() => setInput(mapToDisplay(value)), [value, mapToDisplay]);
+  // Set from the first keystroke until the edit is committed or reverted.
+  const editRef = useRef<{ original: number; previewed: boolean } | null>(null);
+
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+
+  // Re-sync display string when the external value or display config changes,
+  // unless that would overwrite what the user is typing.
+  useEffect(() => {
+    if (editRef.current && document.activeElement === inputRef.current) {
+      return;
+    }
+    setInput(mapToDisplay(value));
+  }, [value, mapToDisplay]);
 
   // Clear out any pending timers on unmount.
   useEffect(() => {
@@ -393,18 +396,32 @@ export function NumberInput({
     };
   }, []);
 
-  const scheduleOnChange = useCallback(
-    (internal: number) => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
+  const cancelScheduledChange = () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  };
+
+  const scheduleOnChange = (internal: number) => {
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      if (editRef.current) {
+        editRef.current.previewed = true;
       }
-      debounceTimerRef.current = setTimeout(
-        () => onChange?.(internal),
-        DEBOUNCE_MS,
-      );
-    },
-    [onChange],
-  );
+      onChangeRef.current?.(internal);
+    }, DEBOUNCE_MS);
+  };
+
+  const revertEdit = () => {
+    cancelScheduledChange();
+    const edit = editRef.current;
+    editRef.current = null;
+    setInput(mapToDisplay(edit?.original ?? value));
+    if (edit?.previewed) {
+      onChange?.(edit.original);
+    }
+  };
 
   const inputEl = (
     <input
@@ -427,11 +444,7 @@ export function NumberInput({
             inputRef.current?.blur();
             break;
           case 'Escape':
-            setInput(mapToDisplay(value));
-            if (debounceTimerRef.current) {
-              clearTimeout(debounceTimerRef.current);
-              debounceTimerRef.current = null;
-            }
+            revertEdit();
             inputRef.current?.blur();
             break;
         }
@@ -440,26 +453,33 @@ export function NumberInput({
       onInput={(e) => {
         const newInput = (e.target as HTMLInputElement).value;
         setInput(newInput);
+        editRef.current ??= { original: value, previewed: false };
+        cancelScheduledChange();
         const parsed = parseDisplay(newInput);
         if (!isNaN(parsed)) {
           scheduleOnChange(parsed);
         }
       }}
       onBlur={() => {
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
-          debounceTimerRef.current = null;
+        if (!editRef.current) {
+          return;
         }
 
         const parsed = parseDisplay(input);
         if (isNaN(parsed)) {
-          setInput(mapToDisplay(value));
-          onFinalize(value);
-        } else {
-          const clamped = clamp(parsed);
-          setInput(mapToDisplay(clamped));
-          onFinalize(clamped);
+          revertEdit();
+          return;
         }
+
+        // Callers may apply the value in onChange and only save in onFinalize,
+        // so a change still waiting on the debounce has to be delivered first.
+        if (debounceTimerRef.current) {
+          cancelScheduledChange();
+          onChange?.(parsed);
+        }
+        editRef.current = null;
+        setInput(mapToDisplay(parsed));
+        onFinalize(parsed);
       }}
     />
   );

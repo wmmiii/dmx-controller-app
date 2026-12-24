@@ -62,6 +62,7 @@ pub fn run() {
                         .level_for("wgpu", log::LevelFilter::Warn)
                         .level_for("wgpu_core", log::LevelFilter::Warn)
                         .level_for("wgpu_hal", log::LevelFilter::Warn)
+                        .level_for("wgpu_hal::gles::egl", log::LevelFilter::Off)
                         .level_for("naga", log::LevelFilter::Warn)
                         .build(),
                 )?;

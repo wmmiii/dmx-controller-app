@@ -556,6 +556,15 @@ function PlaylistBody({ playlist }: PlaylistBodyProps) {
                         return;
                       }
                       playlist.palettes.splice(idx, 1);
+                      if (
+                        playlist.paletteOrder.case === 'paletteHold' &&
+                        playlist.paletteOrder.value.id === p.id
+                      ) {
+                        playlist.paletteOrder = {
+                          case: 'paletteShuffle',
+                          value: create(Playlist_ShuffleSchema),
+                        };
+                      }
                       save(`Delete palette from ${playlist.name}`);
                     }}
                   />
@@ -674,6 +683,15 @@ function PatternControls({ playlist, idx }: PatternControlsProps) {
             onClick={runAndClose(() => {
               snapshotTransition(playlist);
               playlist.patterns.splice(idx, 1);
+              if (
+                playlist.patternOrder.case === 'patternHold' &&
+                playlist.patternOrder.value.id === pattern.id
+              ) {
+                playlist.patternOrder = {
+                  case: 'patternShuffle',
+                  value: create(Playlist_ShuffleSchema),
+                };
+              }
               save(`Delete pattern from ${playlist.name}.`);
             })}
           >

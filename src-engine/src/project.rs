@@ -1,6 +1,6 @@
 use prost::Message;
 use std::{
-    sync::{LazyLock, Mutex},
+    sync::{LazyLock, Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -60,6 +60,12 @@ static PROJECT_STATE: LazyLock<Mutex<ProjectState>> = LazyLock::new(|| {
     })
 });
 
+/// Recovers from poison: rendering runs under this lock, and one panicking frame
+/// must not block every later save.
+fn lock_project_state() -> MutexGuard<'static, ProjectState> {
+    PROJECT_STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Atomically applies a change to the current project.
 ///
 /// # Arguments
@@ -70,9 +76,7 @@ pub fn save<T, F>(description: &str, undoable: bool, f: F) -> Result<T, String>
 where
     F: FnOnce(&mut Project) -> Result<T, String>,
 {
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     let result = f(&mut state.project)?;
 
@@ -130,9 +134,7 @@ pub fn update(project_binary: &[u8]) -> Result<(), String> {
     let project =
         Project::decode(project_binary).map_err(|e| format!("Failed to decode project: {e}"))?;
 
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     state.project = project;
 
@@ -142,9 +144,7 @@ pub fn update(project_binary: &[u8]) -> Result<(), String> {
 /// Undoes the last operation, restoring the previous state.
 /// Returns the restored project binary and description if successful.
 pub fn undo() -> Result<UndoRedoResult, String> {
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     if state.operation_index <= 0 {
         return Err("Nothing to undo".to_string());
@@ -178,9 +178,7 @@ pub fn undo() -> Result<UndoRedoResult, String> {
 /// Redoes the previously undone operation.
 /// Returns the restored project binary and description if successful.
 pub fn redo() -> Result<UndoRedoResult, String> {
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     #[allow(clippy::cast_possible_wrap)]
     if state.operation_index >= (i32::try_from(state.operation_stack.len()).unwrap()) - 1 {
@@ -212,9 +210,7 @@ pub fn redo() -> Result<UndoRedoResult, String> {
 /// # Arguments
 /// * `project` - The project to load as the new authoritative state
 pub fn load(project: Project) -> Result<(), String> {
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     // Reset the undo stack with this as the initial state
     state.operation_stack.clear();
@@ -231,9 +227,7 @@ pub fn load(project: Project) -> Result<(), String> {
 
 /// Returns the current undo/redo availability state.
 pub fn get_undo_state() -> Result<UndoState, String> {
-    let state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let state = lock_project_state();
 
     let can_undo = state.operation_index > 0;
 
@@ -280,17 +274,13 @@ pub fn with_project<T, F>(f: F) -> Result<T, String>
 where
     F: FnOnce(&Project) -> Result<T, String>,
 {
-    let state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let state = lock_project_state();
     f(&state.project)
 }
 
 /// Returns the current project as a binary protobuf.
 pub fn get() -> Result<Vec<u8>, String> {
-    let state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let state = lock_project_state();
     Ok(state.project.encode_to_vec())
 }
 
@@ -303,9 +293,7 @@ pub fn with_project_mut<T, F>(f: F) -> Result<T, String>
 where
     F: FnOnce(&mut Project) -> Result<T, String>,
 {
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     f(&mut state.project)
 }
@@ -315,9 +303,7 @@ where
 pub fn ensure_project_exists() -> Result<bool, String> {
     // Check if project already has a name (meaning it was loaded)
     let already_loaded = {
-        let state = PROJECT_STATE
-            .lock()
-            .map_err(|e| format!("Failed to lock state: {e}"))?;
+        let state = lock_project_state();
         !state.project.name.is_empty()
     };
 
@@ -409,9 +395,7 @@ pub fn new_project() -> Result<Vec<u8>, String> {
     let default_project = create_default_project()?;
     let project_binary = default_project.encode_to_vec();
 
-    let mut state = PROJECT_STATE
-        .lock()
-        .map_err(|e| format!("Failed to lock state: {e}"))?;
+    let mut state = lock_project_state();
 
     state.project = default_project;
 
@@ -443,6 +427,18 @@ mod tests {
             name: name.to_string(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn save_succeeds_after_a_reader_panics() {
+        let _guard = lock_state();
+        load(test_project("before")).unwrap();
+
+        let reader = std::thread::spawn(|| with_project::<(), _>(|_| panic!("render failed")));
+        assert!(reader.join().is_err());
+
+        save_snapshot(&test_project("after").encode_to_vec(), "Rename", true).unwrap();
+        assert_eq!(with_project(|p| Ok(p.name.clone())).unwrap(), "after");
     }
 
     #[test]

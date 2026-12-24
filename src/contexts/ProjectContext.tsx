@@ -147,15 +147,22 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
     // Send update to backend
     const sendUpdate = () => {
       updateInFlightRef.current = true;
-      updateProjectCommand(projectRef.current!).then(() => {
-        updateInFlightRef.current = false;
-
-        // If another update came in while we were processing, send it now
-        if (updatePendingRef.current) {
+      updateProjectCommand(projectRef.current!)
+        .catch(() => {
+          // A project that can't be sent would fail every later save too, so
+          // fall back to the backend's last good copy.
           updatePendingRef.current = false;
-          sendUpdate();
-        }
-      });
+          requestUpdate();
+        })
+        .then(() => {
+          updateInFlightRef.current = false;
+
+          // If another update came in while we were processing, send it now
+          if (updatePendingRef.current) {
+            updatePendingRef.current = false;
+            sendUpdate();
+          }
+        });
     };
 
     sendUpdate();
@@ -167,12 +174,18 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
       if (projectRef.current == null) {
         throw new Error('Tried to save without project loaded!');
       }
-      // Send to backend
-      await saveProjectCommand(
-        projectRef.current,
-        changeDescription,
-        undoable !== false,
-      );
+      // The save carries the latest state, so a queued update is redundant.
+      updatePendingRef.current = false;
+      try {
+        await saveProjectCommand(
+          projectRef.current,
+          changeDescription,
+          undoable !== false,
+        );
+      } catch {
+        // Fall back to the backend's last good copy, as in update().
+        requestUpdate();
+      }
     },
     [],
   );
