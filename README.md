@@ -257,6 +257,19 @@ pnpm run cleanup
 
 Runs linters (ESLint, Clippy, Knip) and Prettier formatting.
 
+## Upgrade dependencies
+
+```bash
+npx npm-check-updates -u
+npm install
+cargo update
+(cd sr-tauri; cargo update)
+(cd src-engine; cargo update)
+(cd src-runtime; cargo update)
+(cd src-headless; cargo update)
+(cd src/wasm-engine; cargo update)
+```
+
 ## Documentation
 
 For AI-assisted development, see [CLAUDE.md](CLAUDE.md) which provides guidance for Claude Code when working with this repository.

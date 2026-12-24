@@ -4,3 +4,5 @@ allowBuilds:
   esbuild: true
   unrs-resolver: true
   wasm-pack: true
+minimumReleaseAgeExclude:
+  - vite@8.4.6
