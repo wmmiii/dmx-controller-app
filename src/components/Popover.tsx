@@ -1,6 +1,6 @@
 import { Popover as BasePopover } from '@base-ui/react';
 import clsx from 'clsx';
-import { RefObject } from 'react';
+import { RefObject, useRef } from 'react';
 
 import styles from './Popover.module.css';
 
@@ -25,12 +25,25 @@ export function Popover({
   popover,
   children,
 }: PopoverProps) {
+  const popupRef = useRef<HTMLDivElement>(null);
+
   return (
-    <BasePopover.Root open={open} onOpenChange={onOpenChange}>
-      <BasePopover.Trigger
-        render={children as React.ReactElement}
-        nativeButton={false}
-      />
+    <BasePopover.Root
+      open={open}
+      onOpenChange={(open) => {
+        // Inputs commit on blur, which must happen before callers save on close.
+        const focused = document.activeElement;
+        if (
+          !open &&
+          focused instanceof HTMLElement &&
+          popupRef.current?.contains(focused)
+        ) {
+          focused.blur();
+        }
+        onOpenChange(open);
+      }}
+    >
+      <BasePopover.Trigger render={children as React.ReactElement} />
       <BasePopover.Portal>
         <BasePopover.Positioner
           className={styles.positioner}
@@ -38,6 +51,7 @@ export function Popover({
           side={side}
         >
           <BasePopover.Popup
+            ref={popupRef}
             className={clsx(className, styles.content)}
             initialFocus={initialFocus}
           >

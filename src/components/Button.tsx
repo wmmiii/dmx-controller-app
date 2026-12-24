@@ -1,4 +1,4 @@
-import { JSX } from 'react';
+import { ComponentProps, JSX, MouseEventHandler } from 'react';
 import { SiMidi } from 'react-icons/si';
 
 import clsx from 'clsx';
@@ -6,12 +6,16 @@ import styles from './Button.module.css';
 
 interface BaseButtonProps {
   className?: string;
-  onClick: () => void;
+  /** Only omit when a wrapping component, such as a popover, supplies it. */
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   variant?: 'default' | 'primary' | 'warning';
 }
 
-interface ButtonProps extends BaseButtonProps {
+interface ButtonProps
+  extends
+    BaseButtonProps,
+    Omit<ComponentProps<'button'>, keyof BaseButtonProps> {
   icon?: JSX.Element;
   children: React.ReactNode;
 }
@@ -23,9 +27,11 @@ export function Button({
   variant,
   icon,
   children,
+  ...buttonProps
 }: ButtonProps): JSX.Element {
   return (
     <button
+      {...buttonProps}
       className={clsx(
         styles.baseButton,
         styles.button,
@@ -33,7 +39,7 @@ export function Button({
         className,
       )}
       onClick={(e) => {
-        onClick();
+        onClick?.(e);
         e.stopPropagation();
         e.preventDefault();
       }}
@@ -47,8 +53,9 @@ export function Button({
 
 type ControllerButtonProps = Omit<
   Omit<IconButtonProps, 'variant'>,
-  'children'
+  'children' | 'onClick'
 > & {
+  onClick: () => void;
   midiState: 'inactive' | 'active' | 'mapping';
   iconOnly?: boolean;
 };

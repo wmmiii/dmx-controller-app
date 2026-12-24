@@ -44,12 +44,12 @@ import { clone, create } from '@bufbuild/protobuf';
 import { EffectSchema, LayerSchema } from '@dmx-controller/proto/effect_pb';
 import { RenderMode_TimecodedShow } from '@dmx-controller/proto/render_pb';
 import clsx from 'clsx';
-import { ColorSwatch } from '../components/ColorSwatch';
 import { Loading } from '../components/fillers';
 import {
   getOutputTargetName,
   OutputSelector,
 } from '../components/OutputSelector';
+import { PalettePopover } from '../components/PalettePopover';
 import { Select } from '../components/Select';
 import { Spacer } from '../components/Spacer';
 import { EffectDetails } from '../components/TimecodeEffect';
@@ -524,18 +524,13 @@ function TimecodedBody({ show }: TimecodedBodyProps) {
             placeholder="Select track"
           />
           <div className={styles.showMetaRow}>
-            <ColorSwatch
-              color={colorPalette!.primary!.color!}
-              updateDescription={`Update primary color of show ${show.name}.`}
-            />
-            <ColorSwatch
-              color={colorPalette!.secondary!.color!}
-              updateDescription={`Update secondary color of show ${show.name}.`}
-            />
-            <ColorSwatch
-              color={colorPalette!.tertiary!.color!}
-              updateDescription={`Update tertiary color of show ${show.name}.`}
-            />
+            <PalettePopover
+              palette={colorPalette!}
+              onUpdate={update}
+              onClose={() => save(`Update color palette of show ${show.name}.`)}
+            >
+              <Button>Palette</Button>
+            </PalettePopover>
             <Spacer />
             <IconButton
               title={playing ? 'pause' : 'play'}

@@ -1,0 +1,62 @@
+.picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1);
+  align-items: center;
+  width: 220px;
+}
+
+.wheel {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.preview {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: start;
+  justify-self: start;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--col-border);
+  border-radius: 50%;
+}
+
+/* Lets each row's children sit directly on the picker's grid. */
+.white,
+.channels,
+.hex {
+  display: contents;
+}
+
+.slider {
+  grid-column: span 3;
+  margin: 0 6px;
+}
+
+.channel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: center;
+}
+
+.channel .channel-input {
+  width: 100%;
+  max-width: none;
+  padding: var(--space-0-5);
+}
+
+/* Starts a new row even when the W column is hidden. */
+.hex-label {
+  padding-left: calc(var(--space-0-5) + 1px);
+  grid-column: 1;
+}
+
+.hex-input {
+  grid-column: span 3;
+  min-width: 0;
+  font-family: monospace;
+}

@@ -1,7 +1,6 @@
 .root {
   display: flex;
   align-items: center;
-  width: 100%;
 }
 
 .control {
@@ -16,7 +15,7 @@
   position: relative;
   width: 100%;
   height: 4px;
-  background-color: var(--col-bg-border);
+  background-color: var(--col-border);
   border-radius: 2px;
 }
 

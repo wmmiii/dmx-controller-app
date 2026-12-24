@@ -56,6 +56,11 @@ function cacheUniformLocations(
   };
 }
 
+// Mirrors color_to_rgb in src-engine/src/render/render.rs.
+function shaderRgb({ red, green, blue, white = 0 }: Color) {
+  return [red + white, green + white, blue + white] as const;
+}
+
 export function VisualizerPreview({
   glslSource,
   color,
@@ -264,28 +269,19 @@ export function VisualizerPreview({
           currentGl.uniform1i(locs.usePreviousTexture, persistent ? 1 : 0);
         }
 
-        currentGl.uniform3f(locs.color, color.red, color.green, color.blue);
+        currentGl.uniform3f(locs.color, ...shaderRgb(color));
         currentGl.uniform1ui(locs.timeMs, Math.trunc(performance.now()));
         currentGl.uniform1fv(locs.audioBands, audioBandsRef.current);
         currentGl.uniform1f(locs.beatT, beatT);
         currentGl.uniform1ui(locs.beatCount, beatCount);
-        currentGl.uniform3f(
-          locs.palettePrimary,
-          palettePrimary.red,
-          palettePrimary.green,
-          palettePrimary.blue,
-        );
+        currentGl.uniform3f(locs.palettePrimary, ...shaderRgb(palettePrimary));
         currentGl.uniform3f(
           locs.paletteSecondary,
-          paletteSecondary.red,
-          paletteSecondary.green,
-          paletteSecondary.blue,
+          ...shaderRgb(paletteSecondary),
         );
         currentGl.uniform3f(
           locs.paletteTertiary,
-          paletteTertiary.red,
-          paletteTertiary.green,
-          paletteTertiary.blue,
+          ...shaderRgb(paletteTertiary),
         );
         currentGl.uniform2f(locs.resolution, canvas.width, canvas.height);
 

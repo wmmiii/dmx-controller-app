@@ -57,7 +57,7 @@ CI/CD lives in `.github/workflows/`: `ci.yaml` is the PR gate, `deploy.yaml` dep
 - TypeScript: prefer `private` over `#private`, `readonly` where fields aren't reassigned, only export what's part of a module's public API
 - Rust: private by default, only add `pub`/`pub(crate)`/`pub(super)` when needed; prefer `let` over `let mut`
 
-**React:** the React Compiler (`babel-plugin-react-compiler`) handles memoization automatically — don't manually add `useMemo`/`useCallback`/`React.memo`, it's redundant and against project convention. Component library is Base UI (`@base-ui/react`, wrapped under `src/components/`); styling is CSS modules with shared variables in `src/vars.css` — don't reach for a different UI kit or global CSS.
+**React:** the React Compiler (`babel-plugin-react-compiler`) handles memoization automatically — don't manually add `useMemo`/`useCallback`/`React.memo`, it's redundant and against project convention. Component library is Base UI (`@base-ui/react`, wrapped under `src/components/`); styling is CSS modules with shared variables in `src/vars.css` — don't reach for a different UI kit or global CSS. Always use the base components in `src/components/` (`Button`, `TextInput`, `NumberInput`, `Select`, `Slider`, …) over raw HTML elements or direct Base UI imports; if one almost fits, extend it. Always prefer CSS over the `style` prop, including for layout and grid placement; reserve `style` for values CSS can't know ahead of time (user-chosen colors, the beat indicator).
 
 **Protobuf:** use `.clone()` to copy proto objects; `.toBinary()`/`.fromBinary()` for persistence — these are protobuf-es conventions, not arbitrary choices.
 

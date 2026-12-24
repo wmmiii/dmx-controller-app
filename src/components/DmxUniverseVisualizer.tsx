@@ -20,6 +20,7 @@ import {
   subscribeToDmxRender,
   subscribeToRenderErrors,
 } from '../engine/renderRouter';
+import { overflowGlowStyle } from '../util/colorUtil';
 import { getOutput } from '../util/projectUtils';
 
 import styles from './Visualizer.module.css';
@@ -211,11 +212,10 @@ function FixtureDot({ dmxOutputId, f }: FixtureDotProps) {
         blue *= mappedDimmerValue;
       }
 
-      const background = `rgb(${Math.min(red, 255)}, ${Math.min(green, 255)}, ${Math.min(blue, 255)})`;
-      const shadow = `rgb(${Math.max(red - 255, 0)}, ${Math.max(green - 255, 0)}, ${Math.max(blue - 255, 0)})`;
-
-      fixtureRef.current.style.background = background;
-      fixtureRef.current.style.boxShadow = shadow;
+      Object.assign(
+        fixtureRef.current.style,
+        overflowGlowStyle(red, green, blue),
+      );
     });
   }, [f, fixtureRef]);
 

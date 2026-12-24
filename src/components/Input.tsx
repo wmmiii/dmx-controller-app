@@ -18,11 +18,18 @@ import styles from './Input.module.css';
 const DEBOUNCE_MS = 300;
 
 interface TextInputProps {
+  className?: string;
+  title?: string;
   value: string;
   onChange: (value: string) => void;
 }
 
-export function TextInput({ value, onChange }: TextInputProps): JSX.Element {
+export function TextInput({
+  className,
+  title,
+  value,
+  onChange,
+}: TextInputProps): JSX.Element {
   const [input, setInput] = useState(String(value));
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -30,6 +37,8 @@ export function TextInput({ value, onChange }: TextInputProps): JSX.Element {
 
   const flushValue = () => {
     if (input !== value) {
+      // Callers may fix up or ignore the text, so go back to showing the value.
+      setInput(value);
       onChange(input);
     }
   };
@@ -37,14 +46,19 @@ export function TextInput({ value, onChange }: TextInputProps): JSX.Element {
   return (
     <input
       ref={inputRef}
-      className={styles.input}
+      className={clsx(className, styles.input)}
+      title={title}
+      placeholder={title}
       onKeyDown={(e) => {
         switch (e.code) {
           case 'Enter':
             flushValue();
             break;
           case 'Escape':
-            setInput(String(value));
+            e.stopPropagation();
+            if (input !== value) {
+              setInput(value);
+            }
             break;
         }
       }}

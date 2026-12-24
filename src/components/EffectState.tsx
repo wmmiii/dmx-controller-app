@@ -1,15 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // TODO: Enable safe type checking in this file.
 import { create } from '@bufbuild/protobuf';
-import {
-  Color,
-  ColorSchema,
-  PaletteColor,
-} from '@dmx-controller/proto/color_pb';
+import { ColorSchema, PaletteColor } from '@dmx-controller/proto/color_pb';
 import {
   type FixtureState as FixtureStateProto,
   FixtureState_ChannelSchema,
 } from '@dmx-controller/proto/effect_pb';
+import clsx from 'clsx';
 import { Fragment, JSX, useContext } from 'react';
 import { BiPlus, BiX } from 'react-icons/bi';
 
@@ -25,7 +22,7 @@ import {
 import { colorToHex } from '../util/colorUtil';
 
 import { Button, IconButton } from './Button';
-import { ColorSwatch } from './ColorSwatch';
+import { ColorPicker } from './ColorPicker';
 import styles from './EffectState.module.css';
 import { NumberInput, NumberInputMode } from './Input';
 import { Select } from './Select';
@@ -51,25 +48,14 @@ export function EffectState({
   const { save, update } = useContext(ProjectContext);
 
   return (
-    <div className={styles.effectState}>
-      <div
-        className={styles.columnHeader}
-        style={{
-          gridColumnStart: 1,
-          gridColumnEnd: 2,
-        }}
-      >
-        Property
-      </div>
+    <div
+      className={clsx(styles.effectState, {
+        [styles.twoStates]: states.length === 2,
+      })}
+    >
+      <div className={styles.columnHeader}>Property</div>
       {states.map((s, i) => (
-        <div
-          className={styles.columnHeader}
-          key={i}
-          style={{
-            gridColumnStart: i + 2,
-            gridColumnEnd: i + 3,
-          }}
-        >
+        <div className={styles.columnHeader} key={i}>
           {s.name}
         </div>
       ))}
@@ -170,17 +156,9 @@ export function EffectState({
       )}
       {isDisplay && (
         <>
-          <span style={{ gridColumnStart: 1, gridColumnEnd: 2 }}>
-            Visualizers
-          </span>
+          <span>Visualizers</span>
           {states.map((s, i) => (
-            <div
-              key={i}
-              style={{
-                gridColumnStart: i + 2,
-                gridColumnEnd: i + 3,
-              }}
-            >
+            <div key={i}>
               <VisualizerSelect state={s.state} />
             </div>
           ))}
@@ -206,13 +184,10 @@ function Channel({ name, values, mode }: ChannelProps) {
   const displayName = name.charAt(0).toUpperCase() + name.slice(1);
   return (
     <>
-      <span style={{ gridColumnStart: 1, gridColumnEnd: 2 }}>
-        {displayName}
-      </span>
+      <span>{displayName}</span>
       {values.map((v, i) => (
         <ChannelValue
           key={i}
-          stateIndex={i}
           name={name}
           mode={mode}
           value={v.value}
@@ -236,13 +211,9 @@ interface BooleanChannelProps {
 function BooleanChannel({ name, title, values }: BooleanChannelProps) {
   return (
     <>
-      <span style={{ gridColumnStart: 1, gridColumnEnd: 2 }}>{name}</span>
+      <span>{name}</span>
       {values.map((v, i) => (
-        <div
-          key={i}
-          className={styles.channelValue}
-          style={{ gridColumnStart: i + 2, gridColumnEnd: i + 3 }}
-        >
+        <div key={i} className={styles.channelValue}>
           {v.value !== undefined ? (
             <div className={styles.value}>
               <Toggle title={title} value={v.value} onChange={v.onChange} />
@@ -294,149 +265,145 @@ function ColorChannel({ values }: ColorChannelProps) {
 
   return (
     <>
-      <span style={{ gridColumnStart: 1, gridColumnEnd: 2 }}>Color</span>
-      {values.map((s, i) => (
-        <div key={i} style={{ gridColumnStart: i + 2, gridColumnEnd: i + 3 }}>
-          <Select
-            value={String(colorType(s.lightColor))}
-            onChange={(value) => {
-              if (value === 'none') {
-                s.lightColor = { case: undefined, value: undefined };
-              } else if (value === 'color') {
-                s.lightColor = {
-                  case: 'color',
-                  value: create(ColorSchema, {
-                    red: 1,
-                    green: 0,
-                    blue: 0,
-                  }),
-                };
-              } else {
-                s.lightColor = {
-                  case: 'paletteColor',
-                  value: Number(value) as unknown as PaletteColor,
-                };
-              }
-              save(`Set color of effect.`);
-            }}
-            options={[
-              {
-                value: 'none',
-                label: (
-                  <span className={styles.colorOption}>
-                    <span className={styles.placeholderCircle} />
-                    None
-                  </span>
-                ),
-              },
-              {
-                value: 'color',
-                label: (
-                  <span className={styles.colorOption}>
-                    <span className={styles.placeholderCircle} />
-                    Custom Color
-                  </span>
-                ),
-              },
-              {
-                value: String(PaletteColor.PALETTE_PRIMARY),
-                label: (
-                  <span className={styles.colorOption}>
-                    <span
-                      className={styles.colorCircle}
-                      style={{
-                        backgroundColor: colorToHex(palette.primary!.color!),
-                      }}
-                    />
-                    Primary
-                  </span>
-                ),
-              },
-              {
-                value: String(PaletteColor.PALETTE_SECONDARY),
-                label: (
-                  <span className={styles.colorOption}>
-                    <span
-                      className={styles.colorCircle}
-                      style={{
-                        backgroundColor: colorToHex(palette.secondary!.color!),
-                      }}
-                    />
-                    Secondary
-                  </span>
-                ),
-              },
-              {
-                value: String(PaletteColor.PALETTE_TERTIARY),
-                label: (
-                  <span className={styles.colorOption}>
-                    <span
-                      className={styles.colorCircle}
-                      style={{
-                        backgroundColor: colorToHex(palette.tertiary!.color!),
-                      }}
-                    />
-                    Tertiary
-                  </span>
-                ),
-              },
-              {
-                value: String(PaletteColor.PALETTE_WHITE),
-                label: (
-                  <span className={styles.colorOption}>
-                    <span
-                      className={styles.colorCircle}
-                      style={{ backgroundColor: '#ffffff' }}
-                    />
-                    White
-                  </span>
-                ),
-              },
-              {
-                value: String(PaletteColor.PALETTE_BLACK),
-                label: (
-                  <span className={styles.colorOption}>
-                    <span
-                      className={styles.colorCircle}
-                      style={{ backgroundColor: '#000000' }}
-                    />
-                    Black
-                  </span>
-                ),
-              },
-            ]}
-          />
-          {s.lightColor.case === 'color' && (
-            <div className={styles.customColor}>
-              <ColorSwatch
-                className={styles.colorSwatch}
-                color={s.lightColor.value}
-                updateDescription="Update custom color."
+      <span className={styles.colorLabel}>Color</span>
+      {values.map((s, i) => {
+        const customColor =
+          s.lightColor.case === 'color' ? s.lightColor.value : null;
+        return (
+          <div key={i} className={styles.colorCell}>
+            <Select
+              value={String(colorType(s.lightColor))}
+              onChange={(value) => {
+                if (value === 'none') {
+                  s.lightColor = { case: undefined, value: undefined };
+                } else if (value === 'color') {
+                  s.lightColor = {
+                    case: 'color',
+                    value: create(ColorSchema, {
+                      red: 1,
+                      green: 0,
+                      blue: 0,
+                    }),
+                  };
+                } else {
+                  s.lightColor = {
+                    case: 'paletteColor',
+                    value: Number(value) as unknown as PaletteColor,
+                  };
+                }
+                save(`Set color of effect.`);
+              }}
+              options={[
+                {
+                  value: 'none',
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span className={styles.placeholderCircle} />
+                      None
+                    </span>
+                  ),
+                },
+                {
+                  value: 'color',
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span className={styles.placeholderCircle} />
+                      Custom Color
+                    </span>
+                  ),
+                },
+                {
+                  value: String(PaletteColor.PALETTE_PRIMARY),
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span
+                        className={styles.colorCircle}
+                        style={{
+                          backgroundColor: colorToHex(palette.primary!.color!),
+                        }}
+                      />
+                      Primary
+                    </span>
+                  ),
+                },
+                {
+                  value: String(PaletteColor.PALETTE_SECONDARY),
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span
+                        className={styles.colorCircle}
+                        style={{
+                          backgroundColor: colorToHex(
+                            palette.secondary!.color!,
+                          ),
+                        }}
+                      />
+                      Secondary
+                    </span>
+                  ),
+                },
+                {
+                  value: String(PaletteColor.PALETTE_TERTIARY),
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span
+                        className={styles.colorCircle}
+                        style={{
+                          backgroundColor: colorToHex(palette.tertiary!.color!),
+                        }}
+                      />
+                      Tertiary
+                    </span>
+                  ),
+                },
+                {
+                  value: String(PaletteColor.PALETTE_WHITE),
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span
+                        className={styles.colorCircle}
+                        style={{ backgroundColor: '#ffffff' }}
+                      />
+                      White
+                    </span>
+                  ),
+                },
+                {
+                  value: String(PaletteColor.PALETTE_BLACK),
+                  label: (
+                    <span className={styles.colorOption}>
+                      <span
+                        className={styles.colorCircle}
+                        style={{ backgroundColor: '#000000' }}
+                      />
+                      Black
+                    </span>
+                  ),
+                },
+              ]}
+            />
+            {customColor && (
+              <ColorPicker
+                className={styles.colorPicker}
+                color={customColor}
+                onChange={(color) => {
+                  Object.assign(customColor, color);
+                  update();
+                }}
+                onFinalize={(color) => {
+                  Object.assign(customColor, color);
+                  save('Update custom color.');
+                }}
               />
-              <label>
-                White:&nbsp;
-                <NumberInput
-                  value={s.lightColor.value.white || 0}
-                  onChange={(value) => {
-                    (s.lightColor.value as Color).white = value;
-                    update();
-                  }}
-                  onFinalize={(value) => {
-                    (s.lightColor.value as Color).white = value;
-                    save(`Set color of effect.`);
-                  }}
-                />
-              </label>
-            </div>
-          )}
-        </div>
-      ))}
+            )}
+          </div>
+        );
+      })}
     </>
   );
 }
 
 interface ChannelValueProps {
-  stateIndex: number;
   name: string;
   mode?: NumberInputMode;
   value: number | undefined;
@@ -445,7 +412,6 @@ interface ChannelValueProps {
 }
 
 function ChannelValue({
-  stateIndex,
   name,
   mode,
   value,
@@ -453,10 +419,7 @@ function ChannelValue({
   onFinalize,
 }: ChannelValueProps) {
   return (
-    <div
-      className={styles.channelValue}
-      style={{ gridColumnStart: stateIndex + 2, gridColumnEnd: stateIndex + 3 }}
-    >
+    <div className={styles.channelValue}>
       {value !== undefined ? (
         <div className={styles.value}>
           <NumberInput
@@ -507,19 +470,11 @@ function CustomChannels({ states }: CustomChannelsProps) {
 
   return (
     <>
-      <div
-        className={styles.customChannelsTitle}
-        style={{
-          gridColumnStart: 1,
-          gridColumnEnd: states.length + 2,
-        }}
-      >
-        Custom DMX Channels
-      </div>
+      <div className={styles.customChannelsTitle}>Custom DMX Channels</div>
       {[...setChannels].map((index) => {
         return (
           <Fragment key={index}>
-            <label style={{ gridColumnStart: 1, gridColumnEnd: 2 }}>
+            <label>
               Index
               <NumberInput
                 mode="dmx_channel"
@@ -545,7 +500,6 @@ function CustomChannels({ states }: CustomChannelsProps) {
               return (
                 <ChannelValue
                   key={i}
-                  stateIndex={i}
                   name={`Channel ${index}`}
                   mode="dmx"
                   value={channel?.value}
@@ -578,7 +532,7 @@ function CustomChannels({ states }: CustomChannelsProps) {
           </Fragment>
         );
       })}
-      <div style={{ gridColumnStart: 1, gridColumnEnd: states.length + 2 }}>
+      <div className={styles.fullRow}>
         <Button
           className={styles.addButton}
           onClick={() => {

@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf';
+import { clone, create } from '@bufbuild/protobuf';
 import {
   ColorPaletteSchema,
   ColorSchema,
@@ -22,8 +22,10 @@ import {
 
 import { Browser } from '../../components/Browser';
 import { Button } from '../../components/Button';
-import { ColorSwatch } from '../../components/ColorSwatch';
+import { ColorPicker } from '../../components/ColorPicker';
 import { MonacoEditor } from '../../components/MonacoEditor';
+import { PalettePopover } from '../../components/PalettePopover';
+import { Popover } from '../../components/Popover';
 import { Spacer } from '../../components/Spacer';
 import { Toggle } from '../../components/Toggle';
 import { ProjectContext } from '../../contexts/ProjectContext';
@@ -174,11 +176,12 @@ function PreviewColumn({
   onCompileError,
   onCompileSuccess,
 }: PreviewColumnProps) {
-  const [previewColor] = useState(() =>
+  const [editColor, setEditColor] = useState(false);
+  const [previewColor, setPreviewColor] = useState(() =>
     create(ColorSchema, { red: 1, green: 1, blue: 1 }),
   );
   const [persistent, setPersistent] = useState(false);
-  const [previewPalette] = useState(() =>
+  const [previewPalette, setPreviewPalette] = useState(() =>
     create(ColorPaletteSchema, {
       primary: { color: { red: 1, green: 0, blue: 1 } },
       secondary: { color: { red: 0, green: 1, blue: 1 } },
@@ -189,34 +192,27 @@ function PreviewColumn({
   return (
     <div className={styles.previewColumn}>
       <div className={styles.previewControls}>
-        <label>
-          Color
-          <ColorSwatch
-            color={previewColor}
-            updateDescription="Update preview color"
-          />
-        </label>
-        <label>
-          Primary
-          <ColorSwatch
-            color={previewPalette.primary!.color!}
-            updateDescription="Update preview primary"
-          />
-        </label>
-        <label>
-          Secondary
-          <ColorSwatch
-            color={previewPalette.secondary!.color!}
-            updateDescription="Update preview secondary"
-          />
-        </label>
-        <label>
-          Tertiary
-          <ColorSwatch
-            color={previewPalette.tertiary!.color!}
-            updateDescription="Update preview tertiary"
-          />
-        </label>
+        <Popover
+          open={editColor}
+          onOpenChange={setEditColor}
+          popover={
+            <ColorPicker
+              color={previewColor}
+              onChange={setPreviewColor}
+              onFinalize={setPreviewColor}
+            />
+          }
+        >
+          <Button>Color</Button>
+        </Popover>
+        <PalettePopover
+          palette={previewPalette}
+          onUpdate={() =>
+            setPreviewPalette(clone(ColorPaletteSchema, previewPalette))
+          }
+        >
+          <Button>Palette</Button>
+        </PalettePopover>
         <label>
           Persistent
           <Toggle

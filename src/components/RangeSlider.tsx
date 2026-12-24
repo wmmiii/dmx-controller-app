@@ -1,7 +1,6 @@
-import { Slider } from '@base-ui/react/slider';
 import { useEffect, useState } from 'react';
 
-import styles from './RangeSlider.module.css';
+import { Slider } from './Slider';
 
 interface RangeSliderProps {
   value: [number, number];
@@ -9,6 +8,7 @@ interface RangeSliderProps {
   min: number;
   max: number;
   step?: number;
+  minStepsBetweenValues?: number;
 }
 
 export function RangeSlider({
@@ -16,7 +16,8 @@ export function RangeSlider({
   onChange,
   min,
   max,
-  step = 1,
+  step,
+  minStepsBetweenValues,
 }: RangeSliderProps) {
   const [low, high] = value;
   const [draft, setDraft] = useState<[number, number]>([low, high]);
@@ -26,23 +27,14 @@ export function RangeSlider({
   }, [low, high]);
 
   return (
-    <Slider.Root
+    <Slider
       value={draft}
-      onValueChange={(v) => setDraft(v as [number, number])}
-      onValueCommitted={(v) => onChange(v as [number, number])}
+      onChange={setDraft}
+      onFinalize={onChange}
       min={min}
       max={max}
       step={step}
-      minStepsBetweenValues={1}
-      className={styles.root}
-    >
-      <Slider.Control className={styles.control}>
-        <Slider.Track className={styles.track}>
-          <Slider.Indicator className={styles.indicator} />
-          <Slider.Thumb className={styles.thumb} />
-          <Slider.Thumb className={styles.thumb} />
-        </Slider.Track>
-      </Slider.Control>
-    </Slider.Root>
+      minStepsBetweenValues={minStepsBetweenValues}
+    />
   );
 }

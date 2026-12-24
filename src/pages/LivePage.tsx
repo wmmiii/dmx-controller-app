@@ -122,9 +122,9 @@ export function LivePage(): JSX.Element {
         }
       />
       <div className={styles.palettes}>
-        {scene?.colorPalettes.map((palette, i) => (
+        {scene?.colorPalettes.map((palette) => (
           <PaletteSwatch
-            key={i}
+            key={String(palette.id)}
             palette={palette}
             binding={{
               action: create(InputBindingSchema, {
@@ -443,6 +443,7 @@ function TileEditor({ tileMap, onClose }: TileEditorProps) {
                 min={0}
                 max={16}
                 step={1}
+                minStepsBetweenValues={1}
               />
             </div>
             <div className={styles.row}>

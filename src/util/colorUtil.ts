@@ -43,8 +43,32 @@ export function rgbwToHex(r: number, g: number, b: number, w: number) {
   return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 }
 
-export function stringifyColor(color: Color) {
-  return `rgb(${color.red * 255}, ${color.green * 255}, ${color.blue * 255})`;
+/** Styles for an element with rgb channels values that may overflow. */
+export function overflowGlowStyle(red: number, green: number, blue: number) {
+  const channels = [red, green, blue];
+  const base = channels.map((c) => Math.min(c, 255));
+  const overflow = channels.map((c) => Math.max(c - 255, 0));
+  return {
+    background: `rgb(${base.join(', ')})`,
+    boxShadow: `0 0 8px rgb(${overflow.join(', ')})`,
+  };
+}
+
+/** Parses RGB hex in short or long form, discarding any alpha digits. */
+export function parseHexColor(text: string) {
+  const digits = /^\s*#?([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\s*$/i.exec(
+    text,
+  )?.[1];
+  if (digits == null) {
+    return null;
+  }
+  // Support #FFF as well as #FFFFFF formats
+  const width = digits.length <= 4 ? 1 : 2;
+  const [red, green, blue] = [0, 1, 2].map((i) => {
+    const channel = digits.slice(i * width, (i + 1) * width);
+    return parseInt(width === 1 ? channel + channel : channel, 16) / 255;
+  });
+  return { red, green, blue };
 }
 
 export function cieToColor(x: number, y: number, bri: number) {

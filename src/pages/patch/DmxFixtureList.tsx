@@ -20,7 +20,7 @@ import { JSX, useContext, useEffect, useMemo, useState } from 'react';
 import { BiGridVertical, BiPlus, BiTrash } from 'react-icons/bi';
 
 import { Button, IconButton } from '../../components/Button';
-import { ColorSwatch } from '../../components/ColorSwatch';
+import { ColorPicker } from '../../components/ColorPicker';
 import { NumberInput, TextInput } from '../../components/Input';
 import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
@@ -751,9 +751,17 @@ function ColorWheelEditor({ wheel, onClose }: ColorWheelEditorProps) {
                   />
                 </td>
                 <td>
-                  <ColorSwatch
+                  <ColorPicker
                     color={c.color!}
-                    updateDescription="Update color wheel color."
+                    hideWhite
+                    onChange={(color) => {
+                      Object.assign(c.color!, color);
+                      update();
+                    }}
+                    onFinalize={(color) => {
+                      Object.assign(c.color!, color);
+                      save('Update color wheel color.');
+                    }}
                   />
                 </td>
                 <td>

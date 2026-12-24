@@ -1,6 +1,7 @@
+/* Each row supplies a label cell plus one cell per state, so cells auto-place. */
 .effect-state {
   display: grid;
-  grid-template-columns: repeat(1fr);
+  grid-template-columns: repeat(2, auto);
   gap: var(--space-1);
   align-items: center;
 
@@ -13,6 +14,32 @@
   label {
     gap: var(--space-2);
   }
+
+  &.two-states {
+    grid-template-columns: repeat(3, auto);
+  }
+}
+
+/* Keeps the label level with the dropdown when a picker is below it. */
+.color-label,
+.color-cell {
+  align-self: baseline;
+}
+
+.color-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-start;
+
+  .color-picker {
+    width: 100%;
+    min-width: 220px;
+  }
+}
+
+.full-row {
+  grid-column: 1 / -1;
 }
 
 .column-header {
@@ -64,21 +91,12 @@
   }
 }
 
-.custom-color {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-}
-
-.color-swatch {
-  margin: var(--space-1) 0;
-}
-
 .add-button {
   width: 100%;
 }
 
 .custom-channels-title {
+  grid-column: 1 / -1;
   margin-top: var(--space-1);
 }
 
