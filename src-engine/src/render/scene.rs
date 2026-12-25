@@ -24,9 +24,8 @@ impl PartialOrd for TileMap {
 
 impl Ord for TileMap {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .priority
-            .cmp(&self.priority)
+        self.priority
+            .cmp(&other.priority)
             .then_with(|| self.x.cmp(&other.x))
             .then_with(|| self.y.cmp(&other.y))
     }
@@ -66,7 +65,6 @@ pub fn render_scene<T: RenderTarget<T>>(
     // Sort tiles by priority, then y (descending), then x (descending)
     let mut tile_map = scene.tile_map.clone();
     tile_map.sort();
-    tile_map.reverse();
 
     for tile_map_entry in &tile_map {
         let Some(tile) = &tile_map_entry.tile else {
