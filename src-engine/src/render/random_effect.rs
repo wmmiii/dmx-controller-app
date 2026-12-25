@@ -72,13 +72,18 @@ fn apply_random_effect_impl<T: RenderTarget<T>>(
 ) {
     #[allow(clippy::cast_possible_truncation)]
     #[allow(clippy::cast_sign_loss)]
-    let effect_t = system_t.wrapping_add(
-        LARGE_PRIME.wrapping_mul(
-            LARGE_PRIME
-                .wrapping_mul(seed)
-                .wrapping_add(u64::from(random_effect.seed)),
-        ),
-    ) % window_size as u64;
+    let Some(effect_t) = system_t
+        .wrapping_add(
+            LARGE_PRIME.wrapping_mul(
+                LARGE_PRIME
+                    .wrapping_mul(seed)
+                    .wrapping_add(u64::from(random_effect.seed)),
+            ),
+        )
+        .checked_rem(window_size as u64)
+    else {
+        return; // Neither effect has any duration.
+    };
 
     let mut counter = 0.0;
     for (i, number) in get_random_numbers().iter().enumerate() {
@@ -163,4 +168,24 @@ fn get_even_sum() -> f64 {
 
 fn get_odd_sum() -> f64 {
     RANDOM_DATA.2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::DisplayRenderTarget;
+
+    #[test]
+    fn zero_length_window_does_not_panic() {
+        apply_random_effect(
+            &Project::default(),
+            &mut DisplayRenderTarget::default(),
+            &OutputTarget::default(),
+            1_000,
+            7,
+            0.0,
+            &RandomEffect::default(),
+            &ColorPalette::default(),
+        );
+    }
 }

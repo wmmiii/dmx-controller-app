@@ -86,8 +86,8 @@ export function deleteFixture(project: Project, fixtureId: QualifiedFixtureId) {
   deleteFromOutputTargets(
     project,
     (id) =>
-      id.patch === fixtureId.patch ||
-      id.output === fixtureId.output ||
+      id.patch === fixtureId.patch &&
+      id.output === fixtureId.output &&
       id.fixture === fixtureId.fixture,
   );
 

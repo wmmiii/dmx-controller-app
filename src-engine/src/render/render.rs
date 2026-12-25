@@ -1,5 +1,5 @@
 use std::fmt;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::audio::AudioAnalysis;
 use crate::beat::{beat_t, effective_beat_metadata};
@@ -323,7 +323,7 @@ fn render<T: RenderTarget<T>>(
 ) -> Result<(), RenderError> {
     let render_mode = RENDER_MODE_REF
         .lock()
-        .map_err(|e| RenderError::LockError(e.to_string()))?;
+        .unwrap_or_else(PoisonError::into_inner);
 
     match &render_mode.mode {
         None

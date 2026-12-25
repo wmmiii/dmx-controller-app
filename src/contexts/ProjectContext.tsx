@@ -40,6 +40,8 @@ type UndoState = {
 
 export const ProjectContext = createContext({
   project: create(ProjectSchema, {}) as Project,
+  // For async callbacks, whose captured `project` may have been replaced.
+  getLatestProject: (): Project => create(ProjectSchema, {}),
   lastLoad: new Date(),
   numberInputMode: NumberInputMode.PERCENT,
   save: (_changeDescription: string, _undoable?: boolean) => {},
@@ -240,6 +242,7 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
     <ProjectContext.Provider
       value={{
         project: project,
+        getLatestProject: () => projectRef.current ?? project,
         lastLoad: lastLoad,
         numberInputMode:
           project.settings?.numberInputMode ?? NumberInputMode.PERCENT,

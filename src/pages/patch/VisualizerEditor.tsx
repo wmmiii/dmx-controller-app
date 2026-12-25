@@ -157,6 +157,7 @@ function VisualizerDetail() {
 
   return (
     <VisualizerEditorPane
+      key={visualizerId}
       builtins={builtins}
       selectedId={BigInt(visualizerId)}
       setSelected={(id) => navigate(`/patch/visualizers/${id}`)}
@@ -249,7 +250,7 @@ function VisualizerEditorPane({
   builtins,
   onDeleted,
 }: VisualizerEditorPaneProps) {
-  const { project, save } = useContext(ProjectContext);
+  const { project, getLatestProject, save } = useContext(ProjectContext);
 
   const visualizer =
     builtins[String(selectedId)] ?? project.visualizers[String(selectedId)];
@@ -281,38 +282,32 @@ function VisualizerEditorPane({
 
   // Refs to capture current values for save-on-unmount (avoids stale closures)
   const editSourceRef = useRef(editSource);
-  const selectedIdRef = useRef(selectedId);
-  const isBuiltinRef = useRef(isBuiltin);
-  const visualizerRef = useRef(visualizer);
+  const getLatestProjectRef = useRef(getLatestProject);
   const saveRef = useRef(save);
 
   // Keep refs in sync with latest values
   editSourceRef.current = editSource;
-  selectedIdRef.current = selectedId;
-  isBuiltinRef.current = isBuiltin;
-  visualizerRef.current = visualizer;
+  getLatestProjectRef.current = getLatestProject;
   saveRef.current = save;
 
   // Attempt save on unmount if there are unsaved changes
   useEffect(() => {
+    const latestVisualizer = () =>
+      getLatestProjectRef.current().visualizers[String(selectedId)];
+
     return () => {
       const currentSource = editSourceRef.current;
-      const currentId = selectedIdRef.current;
-      const currentVisualizer = visualizerRef.current;
       const currentSave = saveRef.current;
+      const original = latestVisualizer();
 
-      if (
-        !isBuiltinRef.current &&
-        currentId != null &&
-        currentVisualizer &&
-        currentSource !== currentVisualizer.glslSource
-      ) {
+      if (original && currentSource !== original.glslSource) {
         // Fire-and-forget compile & save
-        compileVisualizer(currentId, currentSource)
+        compileVisualizer(selectedId, currentSource)
           .then((result) => {
-            if (result.success) {
-              currentVisualizer.glslSource = currentSource;
-              currentSave(`Update visualizer "${currentVisualizer.name}".`);
+            const visualizer = latestVisualizer();
+            if (result.success && visualizer) {
+              visualizer.glslSource = currentSource;
+              currentSave(`Update visualizer "${visualizer.name}".`);
             }
           })
           .catch(() => {
@@ -320,7 +315,7 @@ function VisualizerEditorPane({
           });
       }
     };
-  }, []);
+  }, [selectedId]);
 
   const displayedError =
     browserError ??

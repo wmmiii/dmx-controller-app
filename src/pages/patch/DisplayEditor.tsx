@@ -269,7 +269,9 @@ function SegmentList({ display }: SegmentListProps) {
                   title={`Delete segment ${index + 1}`}
                   variant="warning"
                   onClick={() => {
-                    display.mappings.splice(index, 1);
+                    display.mappings = display.mappings.filter(
+                      (m) => m !== mapping,
+                    );
                     save(`Removed segment from display "${display.name}".`);
                   }}
                 >

@@ -3,6 +3,7 @@ use dmx_engine::{
     render::render::{self, RENDER_MODE_REF},
 };
 use prost::Message;
+use std::sync::PoisonError;
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
@@ -25,7 +26,7 @@ pub async fn set_render_mode(render_mode_binary: Vec<u8>) -> Result<(), String> 
     {
         let mut render_mode_mutex = RENDER_MODE_REF
             .lock()
-            .map_err(|e| format!("Failed to lock render mode: {e}"))?;
+            .unwrap_or_else(PoisonError::into_inner);
 
         *render_mode_mutex = render_mode_object;
     } // Mutex guard is dropped here

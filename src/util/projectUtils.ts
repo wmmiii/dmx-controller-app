@@ -44,7 +44,7 @@ export function deleteFromOutputTargets(
     group.targets.forEach(deleteFromOutputTarget);
     group.targets = group.targets.filter(
       (t) =>
-        t.output.case === 'fixtures' && t.output.value.fixtureIds.length !== 0,
+        t.output.case !== 'fixtures' || t.output.value.fixtureIds.length !== 0,
     );
   }
 
