@@ -27,7 +27,9 @@ pub fn render_timecoded_show<T: RenderTarget<T>>(
     };
 
     let t = match state {
-        State::StartT(t) => u32::try_from(system_t - t).map_err(|e| e.to_string())?,
+        State::StartT(t) => {
+            u32::try_from(system_t.saturating_sub(*t)).map_err(|e| e.to_string())?
+        }
         State::PausedMs(t) => *t,
     };
 

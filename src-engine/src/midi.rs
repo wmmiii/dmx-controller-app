@@ -126,7 +126,7 @@ pub fn perform_action(
             proto::input_binding::Action::FirstBeat(_) => {
                 // Only trigger on binary press (value > 0.5)
                 if binding.input_type() == InputType::Binary && value > 0.5 {
-                    set_first_beat(project).and(Ok(ActionResult::with_action(*action, false)))
+                    set_first_beat(project).and(Ok(ActionResult::with_action(*action, true)))
                 } else {
                     Ok(ActionResult::unchanged())
                 }
@@ -220,8 +220,7 @@ pub fn calculate_midi_output(
             return Ok(output);
         };
 
-        #[allow(clippy::cast_precision_loss)]
-        let beat_t = (t - beat_metadata.offset_ms) as f64 / beat_metadata.length_ms;
+        let beat_t = beat_metadata.beat_t(t)?;
 
         // Collect bindings from both global and scene contexts
         let mut all_bindings = HashMap::new();
@@ -252,9 +251,11 @@ pub fn calculate_midi_output(
         // Calculate output values for all bindings
         for (channel, binding) in &all_bindings {
             let value = match &binding.action {
-                Some(proto::input_binding::Action::BeatMatch(_)) => 1.0 - (beat_t % 1.0).round(),
+                Some(proto::input_binding::Action::BeatMatch(_)) => {
+                    1.0 - beat_t.rem_euclid(1.0).round()
+                }
                 Some(proto::input_binding::Action::FirstBeat(_)) => {
-                    1.0 - ((beat_t % 4.0) / 4.0).round()
+                    1.0 - (beat_t.rem_euclid(4.0) / 4.0).round()
                 }
                 Some(proto::input_binding::Action::SetTempo(_)) => {
                     (60_000.0 / beat_metadata.length_ms - 80.0) / 127.0
@@ -283,6 +284,7 @@ pub fn calculate_midi_output(
 mod tests {
     use super::*;
     use crate::proto::{self, BeatMetadata, Scene};
+    use std::collections::HashMap;
 
     fn create_test_project_with_tile() -> proto::Project {
         let mut project = proto::Project::default();
@@ -500,9 +502,6 @@ mod tests {
 
     #[test]
     fn test_midi_output_invert() {
-        use crate::project;
-        use std::collections::HashMap;
-
         let mut project = create_test_project_with_tile();
 
         // Set tile strength to 0.75
@@ -564,6 +563,7 @@ mod tests {
         }
 
         // Load project into global state
+        let _guard = project::lock_test_state();
         project::load(project).unwrap();
 
         // Calculate MIDI output
@@ -582,5 +582,72 @@ mod tests {
             "Inverted output should be 0.25, got {}",
             output.get("inverted").unwrap()
         );
+    }
+
+    #[test]
+    fn test_first_beat_reports_modified() {
+        let mut project = create_test_project_with_tile();
+        project.prev_live_beat = project.live_beat;
+        project.live_page_controller_bindings = Some(proto::ControllerBindingsMap {
+            bindings: HashMap::from([(
+                42,
+                proto::controller_bindings_map::ControllerBindings {
+                    bindings: HashMap::from([(
+                        "144, 1".to_string(),
+                        proto::InputBinding {
+                            input_type: proto::InputType::Binary.into(),
+                            action: Some(proto::input_binding::Action::FirstBeat(
+                                proto::FirstBeatAction::default(),
+                            )),
+                        },
+                    )]),
+                },
+            )]),
+        });
+
+        let _guard = project::lock_test_state();
+        project::load(project).unwrap();
+
+        let result = perform_action(42, "144, 1", 1.0, None, 0).unwrap();
+
+        assert!(result.modified);
+    }
+
+    #[test]
+    fn test_midi_output_beat_offset_in_future() {
+        let mut project = create_test_project_with_tile();
+        project.live_beat = Some(BeatMetadata {
+            offset_ms: 1_400,
+            length_ms: 500.0,
+        });
+        project.controller_mapping = Some(proto::ControllerMapping {
+            controller_to_binding: HashMap::from([("TestController".to_string(), 42)]),
+            binding_names: HashMap::new(),
+        });
+        let binding = |action| proto::InputBinding {
+            input_type: proto::InputType::Binary.into(),
+            action: Some(action),
+        };
+        project.live_page_controller_bindings = Some(proto::ControllerBindingsMap {
+            bindings: HashMap::from([(
+                42,
+                proto::controller_bindings_map::ControllerBindings {
+                    bindings: HashMap::from([(
+                        "beat".to_string(),
+                        binding(proto::input_binding::Action::BeatMatch(
+                            proto::BeatMatchAction::default(),
+                        )),
+                    )]),
+                },
+            )]),
+        });
+
+        let _guard = project::lock_test_state();
+        project::load(project).unwrap();
+
+        // 0.2 beats before the offset is 0.8 of the way through a beat.
+        let output = calculate_midi_output("TestController", 1_300).unwrap();
+
+        assert_eq!(output.get("beat"), Some(&0.0));
     }
 }

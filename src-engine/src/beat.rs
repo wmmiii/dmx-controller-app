@@ -381,14 +381,11 @@ pub fn effective_beat_metadata_from_parts(
     }
 }
 
-/// Returns the current position within the beat cycle as a value in `[0.0, 1.0)`.
-///
-/// `0.0` represents the start of a beat (full flash) and values approaching
-/// `1.0` represent the end of the beat (fully faded).  Returns `None` when no
-/// beat metadata is available.
-#[allow(clippy::cast_precision_loss)]
-pub fn beat_t(beat: &BeatMetadata, t: u64) -> Result<f64, String> {
-    beat_t_from_parts(beat.length_ms, beat.offset_ms, t)
+impl BeatMetadata {
+    /// Beats elapsed at `system_t`, negative when the offset is in the future.
+    pub fn beat_t(&self, system_t: u64) -> Result<f64, String> {
+        beat_t_from_parts(self.length_ms, self.offset_ms, system_t)
+    }
 }
 
 /// Calculates the effective beat position in one step, combining interpolation
@@ -484,8 +481,8 @@ pub fn transition_beat(
     let mut mut_next_beat = *next_beat;
 
     if prev_beat.length_ms > 0.0 && next_beat.length_ms > 0.0 {
-        let prev_beat_t = (t as f64 - prev_beat.offset_ms as f64) / prev_beat.length_ms;
-        let next_beat_t = (t as f64 - next_beat.offset_ms as f64) / next_beat.length_ms;
+        let prev_beat_t = prev_beat.beat_t(t)?;
+        let next_beat_t = next_beat.beat_t(t)?;
         let n = (prev_beat_t - next_beat_t).round();
         let new_offset = next_beat.offset_ms as f64 - n * next_beat.length_ms;
         mut_next_beat.offset_ms = new_offset.round().max(0.0) as u64;
@@ -533,7 +530,7 @@ pub fn set_bpm(project: &mut Project, bpm: u16) -> Result<(), String> {
     let Some(live_beat) = project.live_beat.as_mut() else {
         return Err("Beat not set on project!".to_string());
     };
-    let beat_t = (t as f64 - live_beat.offset_ms as f64) / live_beat.length_ms;
+    let beat_t = live_beat.beat_t(t)?;
     let length = 60_000.0 / f64::from(bpm);
 
     // Calculate new offset, checking for underflow
@@ -947,8 +944,12 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            beat_t(&project.prev_live_beat.unwrap(), 2001).map(|b| b.floor()),
-            beat_t(&project.live_beat.unwrap(), 2001).map(|b| b.floor())
+            project
+                .prev_live_beat
+                .unwrap()
+                .beat_t(2001)
+                .map(|b| b.floor()),
+            project.live_beat.unwrap().beat_t(2001).map(|b| b.floor())
         );
 
         assert_eq!(

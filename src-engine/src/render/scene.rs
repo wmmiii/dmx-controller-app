@@ -59,8 +59,7 @@ pub fn render_scene<T: RenderTarget<T>>(
         return Err("Live beat not set!".to_string());
     };
 
-    #[allow(clippy::cast_precision_loss)]
-    let beat_t = (system_t - beat_metadata.offset_ms) as f64 / beat_metadata.length_ms;
+    let beat_t = beat_metadata.beat_t(system_t)?;
 
     let color_palette = interpolated_scene_palette(project, scene_id, system_t);
 
@@ -80,14 +79,16 @@ pub fn render_scene<T: RenderTarget<T>>(
             Some(Transition::StartFadeInMs(fade_in_time)) => match &tile.timing_details {
                 Some(TimingDetails::OneShot(OneShotDetails {
                     duration: Some(duration),
-                })) =>
-                {
+                })) => {
                     #[allow(clippy::cast_sign_loss)]
                     #[allow(clippy::cast_possible_truncation)]
-                    if system_t - fade_in_time > duration.as_ms(&beat_metadata) as u64 {
-                        0.0
-                    } else {
+                    if system_t
+                        .checked_sub(*fade_in_time)
+                        .is_some_and(|elapsed| elapsed <= duration.as_ms(&beat_metadata) as u64)
+                    {
                         1.0
+                    } else {
+                        0.0
                     }
                 }
                 Some(TimingDetails::Loop(LoopDetails {
@@ -96,8 +97,9 @@ pub fn render_scene<T: RenderTarget<T>>(
                 })) =>
                 {
                     #[allow(clippy::cast_precision_loss)]
-                    ((system_t - *fade_in_time) as f64 / fade_in_duration.as_ms(&beat_metadata))
-                        .clamp(0.0, 1.0)
+                    ((system_t as f64 - *fade_in_time as f64)
+                        / fade_in_duration.as_ms(&beat_metadata))
+                    .clamp(0.0, 1.0)
                 }
                 _ => 0.0,
             },
@@ -108,7 +110,7 @@ pub fn render_scene<T: RenderTarget<T>>(
                 })) =>
                 {
                     #[allow(clippy::cast_precision_loss)]
-                    (1.0 - ((system_t - *fade_out_time) as f64
+                    (1.0 - ((system_t as f64 - *fade_out_time as f64)
                         / fade_out_duration.as_ms(&beat_metadata)))
                     .clamp(0.0, 1.0)
                 }
@@ -190,4 +192,97 @@ pub fn render_scene<T: RenderTarget<T>>(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::proto::{
+        DisplayRenderTarget, FixtureState, OutputTarget, Scene, duration, effect::StaticEffect,
+        output_target::Output, scene::Tile,
+    };
+
+    const NOW: u64 = 10_000;
+
+    fn render_dimmer(timing: TimingDetails, transition: Transition) -> f32 {
+        let tile = Tile {
+            timing_details: Some(timing),
+            transition: Some(transition),
+            targeted_effects: vec![TargetedEffect {
+                effect: Some(Effect {
+                    effect: Some(crate::proto::effect::Effect::StaticEffect(StaticEffect {
+                        state: Some(FixtureState {
+                            dimmer: Some(1.0),
+                            ..Default::default()
+                        }),
+                    })),
+                }),
+                output_target: Some(OutputTarget {
+                    output: Some(Output::Display(1)),
+                }),
+            }],
+            ..Default::default()
+        };
+        let scene = Scene {
+            tile_map: vec![TileMap {
+                tile: Some(tile),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let project = Project {
+            scenes: HashMap::from([(1, scene)]),
+            live_beat: Some(BeatMetadata {
+                length_ms: 500.0,
+                offset_ms: NOW + 100,
+            }),
+            ..Default::default()
+        };
+        let mut render_target = DisplayRenderTarget {
+            id: 1,
+            ..Default::default()
+        };
+
+        render_scene(
+            1,
+            &mut render_target,
+            NOW,
+            0,
+            &project,
+            &AudioAnalysis::default(),
+        )
+        .unwrap();
+
+        render_target.dimmer
+    }
+
+    #[test]
+    fn transitions_starting_after_the_frame_have_not_begun() {
+        let one_beat = Duration {
+            amount: Some(duration::Amount::Beat(1.0)),
+        };
+        let looping = TimingDetails::Loop(LoopDetails {
+            fade_in: Some(one_beat),
+            fade_out: Some(one_beat),
+        });
+        let one_shot = TimingDetails::OneShot(OneShotDetails {
+            duration: Some(one_beat),
+        });
+        let future = NOW + 5;
+
+        assert_eq!(
+            render_dimmer(looping, Transition::StartFadeInMs(future)),
+            0.0
+        );
+        assert_eq!(
+            render_dimmer(one_shot, Transition::StartFadeInMs(future)),
+            0.0
+        );
+        assert_eq!(
+            render_dimmer(looping, Transition::StartFadeOutMs(future)),
+            1.0
+        );
+    }
 }

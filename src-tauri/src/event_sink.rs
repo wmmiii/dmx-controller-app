@@ -76,6 +76,7 @@ struct AudioDeviceListChangedEvent {
 #[derive(Clone, Serialize)]
 struct ProjectUpdatedPayload {
     project_binary: Vec<u8>,
+    load_count: u64,
 }
 
 /// Payload for the undo-state-changed event
@@ -106,9 +107,15 @@ fn emit<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
 
 /// Emits a project-updated event (low-level, called when frontend is ready).
 fn emit_project_update_impl(app: &AppHandle) {
-    if let Ok(project_binary) = project::get() {
-        emit(app, "project-updated", ProjectUpdatedPayload { project_binary });
-    }
+    let (project_binary, load_count) = project::get_with_load_count();
+    emit(
+        app,
+        "project-updated",
+        ProjectUpdatedPayload {
+            project_binary,
+            load_count,
+        },
+    );
 }
 
 /// Emits undo-state-changed event. Called separately from project updates

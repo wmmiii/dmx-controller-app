@@ -388,7 +388,7 @@ pub fn calculate_timing(
         Ok(PhaseType::BetweenFixtures) => fixture_index as f64,
         _ => group_phase, // Default to AcrossGroup
     };
-    t = (t + effect_timing.phase * phase_multiplier).fract();
+    t = (t + effect_timing.phase * phase_multiplier).rem_euclid(1.0);
 
     // Mirror if necessary.
     if effect_timing.mirrored && t < 0.5 {
@@ -657,5 +657,15 @@ mod tests {
         let result = get_fixtures(&project, &target);
 
         assert!(result.is_empty());
+    }
+
+    #[test]
+    fn negative_beat_time_wraps_into_the_cycle() {
+        let timing = EffectTiming {
+            timing: Some(Timing::Beat(Beat { multiplier: 1.0 })),
+            ..Default::default()
+        };
+
+        assert_eq!(calculate_timing(&timing, 0, None, -0.25, 0.0, 0), 0.75);
     }
 }

@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 // Event payload types from Tauri backend.
 interface ProjectUpdatedEvent {
   project_binary: number[];
+  load_count: number;
 }
 
 interface UndoStateChangedEvent {
@@ -16,7 +17,7 @@ interface UndoStateChangedEvent {
 }
 
 // Subscriber types
-type ProjectSubscriber = (project: Project) => void;
+type ProjectSubscriber = (project: Project, loadCount: number) => void;
 type UndoStateSubscriber = (state: UndoStateChangedEvent) => void;
 
 // Subscriber lists
@@ -156,7 +157,7 @@ async function initProjectListeners(): Promise<void> {
 
     // Notify all subscribers
     for (const subscriber of projectSubscribers) {
-      subscriber(project);
+      subscriber(project, payload.load_count);
     }
   });
 

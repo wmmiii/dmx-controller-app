@@ -27,7 +27,9 @@ impl RenderTarget<WledRenderTarget> for WledRenderTarget {
             self.color_palette = Some(color_palette.clone());
         }
 
-        let mut segment = self.segments[qualified_fixture_id.fixture as usize];
+        let Some(segment) = self.segments.get_mut(qualified_fixture_id.fixture as usize) else {
+            return;
+        };
 
         if let Some(send_palette) = state.send_palette {
             segment.send_palette = send_palette;
@@ -64,8 +66,6 @@ impl RenderTarget<WledRenderTarget> for WledRenderTarget {
         if let Some(speed) = state.speed {
             segment.speed = speed as f32;
         }
-
-        self.segments[usize::from(qualified_fixture_id.fixture as u16)] = segment;
     }
 
     fn interpolate(&mut self, a: &WledRenderTarget, b: &WledRenderTarget, t: f64) {
@@ -115,5 +115,38 @@ impl RenderTarget<WledRenderTarget> for WledRenderTarget {
 
     fn apply_fixture_debug(&mut self, _fixture_debug: &crate::proto::render_mode::FixtureDebug) {
         panic!("Cannot perform fixture debug for WLED render target!");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::{FixtureState, QualifiedFixtureId, wled_render_target::Segment};
+
+    #[test]
+    fn missing_segment_is_ignored() {
+        let mut target = WledRenderTarget {
+            id: 1,
+            color_palette: None,
+            segments: vec![Segment::default()],
+        };
+
+        for fixture in [0, 2] {
+            target.apply_state(
+                &QualifiedFixtureId {
+                    patch: 1,
+                    output: 1,
+                    fixture,
+                },
+                &FixtureState {
+                    dimmer: Some(0.5),
+                    ..Default::default()
+                },
+                &ColorPalette::default(),
+            );
+        }
+
+        assert_eq!(target.segments.len(), 1);
+        assert_eq!(target.segments[0].brightness, 0.5);
     }
 }

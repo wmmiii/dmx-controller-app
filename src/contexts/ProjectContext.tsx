@@ -42,7 +42,7 @@ export const ProjectContext = createContext({
   project: create(ProjectSchema, {}) as Project,
   // For async callbacks, whose captured `project` may have been replaced.
   getLatestProject: (): Project => create(ProjectSchema, {}),
-  lastLoad: new Date(),
+  loadCount: 0,
   numberInputMode: NumberInputMode.PERCENT,
   save: (_changeDescription: string, _undoable?: boolean) => {},
   update: () => {},
@@ -61,7 +61,7 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
   const [project, setProject] = useState<Project | null>(null);
   const projectRef = useRef(project);
 
-  const [lastLoad] = useState(new Date());
+  const [loadCount, setLoadCount] = useState(0);
   const [isOpening, setIsOpening] = useState(false);
 
   // Update coalescing: drop intermediate updates when updates are queued rapidly
@@ -93,12 +93,13 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
   // sliders from overwhelming the UI. We use RAF to sync with the display.
   useEffect(
     () =>
-      subscribeToProjectUpdates((newProject) => {
+      subscribeToProjectUpdates((newProject, newLoadCount) => {
         // Use RAF to sync state update with display refresh
         requestAnimationFrame(() => {
           // Apply any project upgrades and set state
           upgradeProject(newProject);
           setProject(newProject);
+          setLoadCount(newLoadCount);
 
           // Signal backend we're ready for the next update
           frontendReadyForUpdate();
@@ -243,7 +244,7 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
       value={{
         project: project,
         getLatestProject: () => projectRef.current ?? project,
-        lastLoad: lastLoad,
+        loadCount: loadCount,
         numberInputMode:
           project.settings?.numberInputMode ?? NumberInputMode.PERCENT,
         save: save,

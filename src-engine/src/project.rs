@@ -49,6 +49,8 @@ struct ProjectState {
     operation_stack: Vec<Operation>,
     /// Current position in the operation stack (-1 means no operations yet)
     operation_index: i32,
+    /// Number of times a whole project was loaded or created
+    load_count: u64,
 }
 
 /// Global project state - the authoritative source of truth
@@ -57,6 +59,7 @@ static PROJECT_STATE: LazyLock<Mutex<ProjectState>> = LazyLock::new(|| {
         project: Project::default(),
         operation_stack: Vec::new(),
         operation_index: -1,
+        load_count: 0,
     })
 });
 
@@ -64,6 +67,15 @@ static PROJECT_STATE: LazyLock<Mutex<ProjectState>> = LazyLock::new(|| {
 /// must not block every later save.
 fn lock_project_state() -> MutexGuard<'static, ProjectState> {
     PROJECT_STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Serializes the tests that touch the process-global `PROJECT_STATE`.
+#[cfg(test)]
+pub(crate) fn lock_test_state() -> MutexGuard<'static, ()> {
+    static TEST_STATE_LOCK: Mutex<()> = Mutex::new(());
+    TEST_STATE_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Atomically applies a change to the current project.
@@ -221,6 +233,7 @@ pub fn load(project: Project) -> Result<(), String> {
     state.operation_index = 0;
 
     state.project = project;
+    state.load_count += 1;
 
     Ok(())
 }
@@ -282,6 +295,14 @@ where
 pub fn get() -> Result<Vec<u8>, String> {
     let state = lock_project_state();
     Ok(state.project.encode_to_vec())
+}
+
+/// Like [`get`], with a count that changes only when a project is loaded or
+/// created, not when it is edited.
+#[must_use]
+pub fn get_with_load_count() -> (Vec<u8>, u64) {
+    let state = lock_project_state();
+    (state.project.encode_to_vec(), state.load_count)
 }
 
 /// Executes a closure with mutable access to the project.
@@ -398,6 +419,7 @@ pub fn new_project() -> Result<Vec<u8>, String> {
     let mut state = lock_project_state();
 
     state.project = default_project;
+    state.load_count += 1;
 
     // Reset undo stack with the new default as the initial state
     state.operation_stack.clear();
@@ -414,14 +436,6 @@ pub fn new_project() -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    // `PROJECT_STATE` is a process-global singleton, so tests that mutate it must
-    // not run concurrently with each other. Serialize them through this guard.
-    static STATE_LOCK: Mutex<()> = Mutex::new(());
-
-    fn lock_state() -> std::sync::MutexGuard<'static, ()> {
-        STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     fn test_project(name: &str) -> Project {
         Project {
             name: name.to_string(),
@@ -431,7 +445,7 @@ mod tests {
 
     #[test]
     fn save_succeeds_after_a_reader_panics() {
-        let _guard = lock_state();
+        let _guard = lock_test_state();
         load(test_project("before")).unwrap();
 
         let reader = std::thread::spawn(|| with_project::<(), _>(|_| panic!("render failed")));
@@ -443,7 +457,7 @@ mod tests {
 
     #[test]
     fn load_sets_current_project() {
-        let _guard = lock_state();
+        let _guard = lock_test_state();
 
         load(test_project("loaded-project")).unwrap();
 
@@ -452,8 +466,28 @@ mod tests {
     }
 
     #[test]
+    fn load_count_changes_on_load_but_not_on_edits() {
+        let _guard = lock_test_state();
+
+        load(test_project("same")).unwrap();
+        let (_, first) = get_with_load_count();
+
+        save_snapshot(&test_project("edited").encode_to_vec(), "Edit", true).unwrap();
+        update(&test_project("previewed").encode_to_vec()).unwrap();
+        undo().unwrap();
+        redo().unwrap();
+        assert_eq!(get_with_load_count().1, first);
+
+        load(test_project("same")).unwrap();
+        assert_eq!(get_with_load_count().1, first + 1);
+
+        new_project().unwrap();
+        assert_eq!(get_with_load_count().1, first + 2);
+    }
+
+    #[test]
     fn load_resets_undo_stack_to_single_entry() {
-        let _guard = lock_state();
+        let _guard = lock_test_state();
 
         load(test_project("initial")).unwrap();
 
@@ -471,7 +505,7 @@ mod tests {
 
     #[test]
     fn load_discards_prior_undo_history() {
-        let _guard = lock_state();
+        let _guard = lock_test_state();
 
         // Seed some undoable history on top of an initial project.
         load(test_project("original")).unwrap();
@@ -493,7 +527,7 @@ mod tests {
 
     #[test]
     fn save_then_undo_returns_to_loaded_project() {
-        let _guard = lock_state();
+        let _guard = lock_test_state();
 
         load(test_project("base")).unwrap();
         save_snapshot(&test_project("modified").encode_to_vec(), "Modify", true).unwrap();

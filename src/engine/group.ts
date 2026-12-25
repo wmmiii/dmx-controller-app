@@ -305,14 +305,15 @@ export function getAllFixtures(
     while (frontier.length > 0) {
       const groupId = frontier.pop();
       const group = project.groups[groupId!.toString()];
-      for (const t of group.targets ?? []) {
+      for (const t of group.targets) {
         switch (t.output.case) {
           case 'fixtures':
-            const fixtureId = t.output.value.fixtureIds.find(
-              (f) => f.patch === project.activePatch,
-            );
-            if (fixtureId) {
-              fixtureIds.add(toJsonString(QualifiedFixtureIdSchema, fixtureId));
+            for (const fixtureId of t.output.value.fixtureIds) {
+              if (fixtureId.patch === project.activePatch) {
+                fixtureIds.add(
+                  toJsonString(QualifiedFixtureIdSchema, fixtureId),
+                );
+              }
             }
             break;
           case 'group':
@@ -380,6 +381,13 @@ export function deleteTargetGroup(project: Project, groupId: bigint) {
     for (const output of show.outputs) {
       deleteFromOutputTarget(output);
     }
+  }
+
+  // Remove group from other groups.
+  for (const group of Object.values(project.groups)) {
+    group.targets = group.targets.filter(
+      (t) => t.output.case !== 'group' || t.output.value !== groupId,
+    );
   }
 
   // Finally, delete the group.

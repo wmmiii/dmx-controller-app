@@ -2,6 +2,7 @@ use crate::util::lock_or_recover;
 use dmx_engine::project;
 use dmx_engine::proto::Project;
 use prost::Message;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -63,8 +64,18 @@ impl DiskProjectStore {
             return;
         }
 
-        if let Err(e) = std::fs::write(path, data) {
+        // Renamed over the target so a crash mid-write can't truncate it.
+        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+        let result = std::fs::File::create(&temporary)
+            .and_then(|mut file| {
+                file.write_all(data)?;
+                file.sync_all()
+            })
+            .and_then(|()| std::fs::rename(&temporary, path));
+
+        if let Err(e) = result {
             log::error!("Failed to write project: {e}");
+            let _ = std::fs::remove_file(&temporary);
         }
     }
 }
@@ -123,5 +134,30 @@ impl ProjectStore for DiskProjectStore {
         pending.project_binary = None;
 
         Self::write(&self.path, &project.encode_to_vec());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_replaces_the_target_and_leaves_no_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("dmx-project-store-{}", std::process::id()));
+        let path = dir.join(PROJECT_KEY);
+
+        DiskProjectStore::write(&path, b"first");
+        DiskProjectStore::write(&path, b"second");
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+        // A directory can't be renamed over, which forces the failure path.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        DiskProjectStore::write(&path, b"third");
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -57,7 +57,7 @@ interface ControllerProviderImplProps {
 export function ControllerProvider({
   children,
 }: ControllerProviderImplProps): JSX.Element {
-  const { project, lastLoad, save } = useContext(ProjectContext);
+  const { project, loadCount, save } = useContext(ProjectContext);
   const projectRef = useRef<Project>(project);
   useEffect(() => {
     projectRef.current = project;
@@ -120,6 +120,8 @@ export function ControllerProvider({
   // Auto-reconnect on load: any device in controllerToBinding is eligible
   useEffect(() => {
     (async () => {
+      setConnectedDevices([]);
+
       const controllerMapping = project.controllerMapping;
       if (!controllerMapping) {
         return;
@@ -146,7 +148,7 @@ export function ControllerProvider({
         setConnectedDevices(newConnected);
       }
     })();
-  }, [lastLoad]);
+  }, [loadCount]);
 
   // Listen for MIDI connection status changes from Tauri backend
   useEffect(() => {

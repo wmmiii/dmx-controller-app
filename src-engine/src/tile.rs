@@ -29,11 +29,11 @@ pub fn calculate_tile_strength(project: &proto::Project, tile_id: u64, t: u64) -
             match tile.timing_details {
                 Some(proto::scene::tile::TimingDetails::OneShot(OneShotDetails {
                     duration: Some(duration),
-                })) => ((t - fade_in_ms) as f64 / duration.as_ms(beat)).clamp(0.0, 1.0),
+                })) => ((t as f64 - *fade_in_ms as f64) / duration.as_ms(beat)).clamp(0.0, 1.0),
                 Some(proto::scene::tile::TimingDetails::Loop(LoopDetails {
                     fade_in: Some(fade_in),
                     fade_out: _,
-                })) => ((t - fade_in_ms) as f64 / fade_in.as_ms(beat)).clamp(0.0, 1.0),
+                })) => ((t as f64 - *fade_in_ms as f64) / fade_in.as_ms(beat)).clamp(0.0, 1.0),
                 _ => 0.0,
             }
         }
@@ -42,7 +42,9 @@ pub fn calculate_tile_strength(project: &proto::Project, tile_id: u64, t: u64) -
                 Some(proto::scene::tile::TimingDetails::Loop(LoopDetails {
                     fade_in: _,
                     fade_out: Some(fade_out),
-                })) => 1.0 - ((t - fade_out_ms) as f64 / fade_out.as_ms(beat)).clamp(0.0, 1.0),
+                })) => {
+                    1.0 - ((t as f64 - *fade_out_ms as f64) / fade_out.as_ms(beat)).clamp(0.0, 1.0)
+                }
                 _ => 0.0,
             }
         }
@@ -104,7 +106,7 @@ pub fn enable_tile(
         Some(Transition::StartFadeInMs(start_time)) if !enabled => {
             // Currently fading in, switch to fade out with contiguous transition
 
-            let since = (t - start_time) as f64;
+            let since = t.saturating_sub(*start_time) as f64;
             let amount = if since == 0.0 {
                 0.0
             } else {
@@ -118,7 +120,7 @@ pub fn enable_tile(
         Some(Transition::StartFadeOutMs(start_time)) if enabled => {
             // Currently fading out, switch to fade in with contiguous transition
 
-            let since = (t - start_time) as f64;
+            let since = t.saturating_sub(*start_time) as f64;
             let amount = if since == 0.0 {
                 0.0
             } else {
@@ -499,5 +501,30 @@ mod tests {
         // Fade in should be 25% complete (250ms into 1000ms)
         // So start time should be 750 - 250 = 500
         assert_eq!(tile.transition, Some(Transition::StartFadeInMs(500)));
+    }
+
+    #[test]
+    fn test_calculate_tile_strength_transition_in_future() {
+        let strength = |transition| {
+            let tile = create_tile_with_transition(
+                transition,
+                TimingDetails::Loop(LoopDetails {
+                    fade_in: Some(create_duration_beats(1.0)),
+                    fade_out: Some(create_duration_beats(1.0)),
+                }),
+            );
+            let project = create_test_project(Scene {
+                tile_map: vec![TileMap {
+                    id: 1,
+                    tile: Some(tile),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            calculate_tile_strength(&project, 1, 1_000)
+        };
+
+        assert_eq!(strength(Transition::StartFadeInMs(1_005)), 0.0);
+        assert_eq!(strength(Transition::StartFadeOutMs(1_005)), 1.0);
     }
 }

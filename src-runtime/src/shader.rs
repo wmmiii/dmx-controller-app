@@ -149,7 +149,10 @@ impl ShaderState {
     pub async fn new() -> Result<Self, String> {
         // GL is necessary on Raspberry Pi where Vulkan/Metal/DX12 aren't available.
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::DX12 | wgpu::Backends::GL,
+            backends: wgpu::Backends::VULKAN
+                | wgpu::Backends::METAL
+                | wgpu::Backends::DX12
+                | wgpu::Backends::GL,
             ..Default::default()
         });
 
@@ -374,6 +377,9 @@ impl ShaderState {
         self.compiled_shaders
             .insert(id, CompiledShader { pipeline });
         self.compiled_glsl.insert(id, glsl_source.to_string());
+        // A deletion queued before an undo restored this ID would otherwise
+        // drop the new pipeline at the next render.
+        self.pending_deletions.retain(|&pending| pending != id);
 
         VisualizerCompilationResult {
             success: true,

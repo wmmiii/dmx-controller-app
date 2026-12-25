@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::audio::AudioAnalysis;
-use crate::beat::{beat_t, effective_beat_metadata};
+use crate::beat::effective_beat_metadata;
 use crate::palette::interpolated_scene_palette;
 use crate::proto::QualifiedFixtureId;
 use crate::proto::render_mode::{Autopilot, FixtureHighlight, TimecodedShow};
@@ -157,9 +157,8 @@ pub fn render_wled(
             let mut render_target = WledRenderTarget {
                 id: output_id,
                 color_palette: None,
-                segments: wled_output
-                    .segments
-                    .iter()
+                // Segments are addressed by ID, and IDs can have gaps.
+                segments: (0..wled_output.segments.keys().max().map_or(0, |id| id + 1))
                     .map(|_| Segment {
                         effect: 0,
                         palette: 0,
@@ -276,7 +275,7 @@ fn build_shader_uniforms(
 ) -> ShaderUniforms {
     // Compute beat position.
     let beat_raw = effective_beat_metadata(project, system_t)
-        .and_then(|bm| beat_t(&bm, system_t).ok())
+        .and_then(|bm| bm.beat_t(system_t).ok())
         .unwrap_or(0.0);
     let beat_fract = beat_raw.fract() as f32; // 0.0-1.0 position within beat
     #[allow(clippy::cast_sign_loss)]

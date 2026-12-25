@@ -393,7 +393,10 @@ function TileEditor({ tileMap, onClose }: TileEditorProps) {
               tileMap.priority = v;
               update();
             }}
-            onFinalize={(v) => save(`Set priority to ${v} for ${tile.name}.`)}
+            onFinalize={(v) => {
+              tileMap.priority = v;
+              save(`Set priority to ${v} for ${tile.name}.`);
+            }}
           />
         </div>
         {connectedDevices.length > 0 && (

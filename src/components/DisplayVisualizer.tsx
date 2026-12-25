@@ -10,6 +10,7 @@ import {
   subscribeToRenderErrors,
 } from '../engine/renderRouter';
 
+import { getActivePatch } from '../util/projectUtils';
 import { sortedEntries } from '../util/sortUtils';
 import styles from './Visualizer.module.css';
 
@@ -21,6 +22,24 @@ export function DisplayVisualizer() {
   const [errors, setErrors] = useState<Map<string, RenderError>>(new Map());
 
   const displays = sortedEntries(project.displays);
+
+  // Render errors are keyed by DDP output, not by the display it shows.
+  const ddpOutputIds = Object.entries(getActivePatch(project)?.outputs ?? {})
+    .filter(
+      ([outputId, output]) =>
+        output.enabled &&
+        output.output.case === 'ddpOutput' &&
+        displays.some(
+          ([, display]) =>
+            display.enabled &&
+            display.mappings.some(
+              (mapping) =>
+                mapping.patch === project.activePatch &&
+                mapping.output.toString() === outputId,
+            ),
+        ),
+    )
+    .map(([outputId]) => outputId);
 
   // Subscribe to all display renders
   useEffect(() => {
@@ -41,16 +60,20 @@ export function DisplayVisualizer() {
     });
   }, []);
 
-  // Subscribe to render errors for all displays
+  // Subscribe to render errors for all DDP outputs
   useEffect(() => {
-    const unsubscribes = displays.map(([displayId]) => {
-      return subscribeToRenderErrors(BigInt(displayId), (err) => {
+    const unsubscribes = ddpOutputIds.map((outputId) => {
+      return subscribeToRenderErrors(BigInt(outputId), (err) => {
         setErrors((prev) => {
+          // Clear events arrive every frame, so skip no-op updates.
+          if (prev.get(outputId)?.message === err?.message) {
+            return prev;
+          }
           const next = new Map(prev);
           if (err) {
-            next.set(displayId, err);
+            next.set(outputId, err);
           } else {
-            next.delete(displayId);
+            next.delete(outputId);
           }
           return next;
         });
@@ -60,13 +83,14 @@ export function DisplayVisualizer() {
     return () => {
       unsubscribes.forEach((unsub) => unsub());
     };
-  }, [displays.map(([id]) => id).join(',')]);
+  }, [ddpOutputIds.join(',')]);
 
   if (displays.length === 0) {
     return null;
   }
 
-  const hasErrors = errors.size > 0;
+  const activeErrors = ddpOutputIds.flatMap((id) => errors.get(id) ?? []);
+  const hasErrors = activeErrors.length > 0;
 
   return (
     <div className={styles.wrapper}>
@@ -96,9 +120,7 @@ export function DisplayVisualizer() {
         <li
           className={styles.warning}
           style={{ display: hasErrors ? undefined : 'none' }}
-          title={Array.from(errors.values())
-            .map((e) => e.message)
-            .join('\n')}
+          title={activeErrors.map((e) => e.message).join('\n')}
         >
           <BiError />
         </li>

@@ -28,14 +28,9 @@ export function getAvailableChannels(
   let fixtureIds: QualifiedFixtureId[];
   switch (target.output.case) {
     case 'fixtures':
-      const id = target.output.value.fixtureIds.find(
-        (id) => id.patch == project.activePatch,
+      fixtureIds = target.output.value.fixtureIds.filter(
+        (id) => id.patch === project.activePatch,
       );
-      if (!id) {
-        return [];
-      } else {
-        fixtureIds = [id];
-      }
       break;
     case 'group':
       fixtureIds = getAllFixtures(project, target.output.value);

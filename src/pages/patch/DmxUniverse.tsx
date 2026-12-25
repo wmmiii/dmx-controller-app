@@ -76,7 +76,7 @@ export function DmxUniverse({
     const output = getOutput(project, outputId).output.value as DmxOutput;
     for (const [id, fixture] of Object.entries(output.fixtures)) {
       if (fixture.channelOffset === -1) {
-        break;
+        continue;
       }
 
       const definition =
@@ -85,11 +85,14 @@ export function DmxUniverse({
         ];
 
       const mode = definition?.modes[fixture.fixtureMode];
+      if (!mode) {
+        continue;
+      }
 
       for (let c = 0; c < mode.numChannels; ++c) {
         const channel = mode.channels[c + 1];
 
-        channels[c + fixture.channelOffset].push({
+        channels[c + fixture.channelOffset]?.push({
           fixtureName: fixture.name,
           type: channel?.type,
           startChannel:
@@ -306,11 +309,12 @@ function EditFixtureDialog({
           value={fixture.fixtureDefinitionId.toString()}
           onChange={(value) => {
             fixture.fixtureDefinitionId = BigInt(value);
-            fixture.fixtureMode = Object.keys(
-              project.fixtureDefinitions!.dmxFixtureDefinitions[
-                fixture.fixtureDefinitionId.toString()
-              ]?.modes || {},
-            )[0];
+            fixture.fixtureMode =
+              Object.keys(
+                project.fixtureDefinitions!.dmxFixtureDefinitions[
+                  fixture.fixtureDefinitionId.toString()
+                ]?.modes || {},
+              )[0] ?? '';
             const definitionName =
               project.fixtureDefinitions!.dmxFixtureDefinitions[
                 fixture.fixtureDefinitionId.toString()

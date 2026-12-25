@@ -60,7 +60,7 @@ export function WledVisualizer({ wledOutputId }: WledVisualizerProps) {
             <li
               key={i}
               className={styles.visualizerSegment}
-              title={wledOutput.segments[i].name}
+              title={wledOutput.segments[i]?.name}
               style={{
                 backgroundColor: background,
               }}

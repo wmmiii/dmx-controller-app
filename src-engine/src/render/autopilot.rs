@@ -25,8 +25,7 @@ pub fn render_playlist<T: RenderTarget<T>>(
         return Err("Live beat not set!".to_string());
     };
 
-    #[allow(clippy::cast_precision_loss)]
-    let beat_t = (system_t - beat_metadata.offset_ms) as f64 / beat_metadata.length_ms;
+    let beat_t = beat_metadata.beat_t(system_t)?;
 
     // Calculate color palette
     let palette_order = resolve_palette_order(playlist)?;
