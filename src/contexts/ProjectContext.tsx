@@ -29,8 +29,6 @@ import { Loading } from '../components/fillers';
 import styles from './ProjectContext.module.css';
 import { useShortcuts } from './ShortcutContext';
 
-let globalOpened = false;
-
 type UndoState = {
   canUndo: boolean;
   canRedo: boolean;
@@ -91,22 +89,23 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
   // Subscribe to backend project updates with flow control.
   // The backend only sends updates when we signal ready, preventing MIDI
   // sliders from overwhelming the UI. We use RAF to sync with the display.
-  useEffect(
-    () =>
-      subscribeToProjectUpdates((newProject, newLoadCount) => {
-        // Use RAF to sync state update with display refresh
-        requestAnimationFrame(() => {
-          // Apply any project upgrades and set state
-          upgradeProject(newProject);
-          setProject(newProject);
-          setLoadCount(newLoadCount);
+  useEffect(() => {
+    subscribeToProjectUpdates((newProject, newLoadCount) => {
+      // Use RAF to sync state update with display refresh
+      requestAnimationFrame(() => {
+        // Apply any project upgrades and set state
+        // TODO: This should be handled in Rust so we need only run it once on project load.
+        upgradeProject(newProject);
+        setProject(newProject);
+        setLoadCount(newLoadCount);
 
-          // Signal backend we're ready for the next update
-          frontendReadyForUpdate();
-        });
-      }),
-    [],
-  );
+        // Signal backend we're ready for the next update
+        frontendReadyForUpdate();
+      });
+    }).catch((err) => {
+      console.error('Failed to subscribe to project updates:', err);
+    });
+  }, []);
 
   // Subscribe to undo state changes from backend
   useEffect(() => {
@@ -117,18 +116,6 @@ export function ProjectProvider({ children }: PropsWithChildren): JSX.Element {
         undoDescription: state.undo_description,
         redoDescription: state.redo_description,
       });
-    });
-  }, []);
-
-  // Request initial project from backend
-  useEffect(() => {
-    if (globalOpened) {
-      return;
-    }
-    globalOpened = true;
-
-    requestUpdate().catch((err) => {
-      console.error('Failed to request project update:', err);
     });
   }, []);
 

@@ -1,13 +1,11 @@
-import { fromBinary, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import {
+  ProjectUpdateSchema,
+  SaveProjectRequestSchema,
+} from '@dmx-controller/proto/ipc_pb';
 import { Project, ProjectSchema } from '@dmx-controller/proto/project_pb';
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-
-// Event payload types from Tauri backend.
-interface ProjectUpdatedEvent {
-  project_binary: number[];
-  load_count: number;
-}
 
 interface UndoStateChangedEvent {
   can_undo: boolean;
@@ -20,24 +18,20 @@ interface UndoStateChangedEvent {
 type ProjectSubscriber = (project: Project, loadCount: number) => void;
 type UndoStateSubscriber = (state: UndoStateChangedEvent) => void;
 
-// Subscriber lists
-const projectSubscribers: ProjectSubscriber[] = [];
 const undoStateSubscribers: UndoStateSubscriber[] = [];
 
 /**
- * Subscribe to project updates from the backend.
- * Returns an unsubscribe function.
+ * Streams project updates from the backend, starting with the current project.
+ * Replaces any earlier subscriber.
  */
-export function subscribeToProjectUpdates(
+export async function subscribeToProjectUpdates(
   subscriber: ProjectSubscriber,
-): () => void {
-  projectSubscribers.push(subscriber);
-  return () => {
-    const index = projectSubscribers.indexOf(subscriber);
-    if (index !== -1) {
-      projectSubscribers.splice(index, 1);
-    }
-  };
+): Promise<void> {
+  const channel = new Channel<ArrayBuffer>((message) => {
+    const update = fromBinary(ProjectUpdateSchema, new Uint8Array(message));
+    subscriber(update.project!, Number(update.loadCount));
+  });
+  await invoke('subscribe_to_project', { channel });
 }
 
 /**
@@ -64,15 +58,16 @@ export async function saveProject(
   description: string,
   undoable: boolean = true,
 ): Promise<void> {
-  const projectBinary = toBinary(ProjectSchema, project, {
-    writeUnknownFields: false,
-  });
-
-  await invoke('save_project', {
-    projectBinary: Array.from(projectBinary),
+  const request = create(SaveProjectRequestSchema, {
+    project,
     description,
     undoable,
   });
+
+  await invoke(
+    'save_project',
+    toBinary(SaveProjectRequestSchema, request, { writeUnknownFields: false }),
+  );
 }
 
 /**
@@ -80,10 +75,7 @@ export async function saveProject(
  * Used for live updates during drag operations.
  */
 export async function updateProject(project: Project): Promise<void> {
-  const projectBinary = toBinary(ProjectSchema, project);
-  await invoke('update_project', {
-    projectBinary: Array.from(projectBinary),
-  });
+  await invoke('update_project', toBinary(ProjectSchema, project));
 }
 
 /**
@@ -101,7 +93,7 @@ export async function redoProject(): Promise<void> {
 }
 
 /**
- * Requests the backend to emit a project-updated event with the current project.
+ * Requests that the backend send the current project to the subscriber.
  */
 export async function requestUpdate(): Promise<void> {
   await invoke('request_update');
@@ -147,20 +139,6 @@ initProjectListeners();
  * Listeners exist for the lifetime of the application.
  */
 async function initProjectListeners(): Promise<void> {
-  // Listen for project-updated events from Tauri backend
-  await listen<ProjectUpdatedEvent>('project-updated', (event) => {
-    const payload = event.payload;
-    const project = fromBinary(
-      ProjectSchema,
-      new Uint8Array(payload.project_binary),
-    ) as Project;
-
-    // Notify all subscribers
-    for (const subscriber of projectSubscribers) {
-      subscriber(project, payload.load_count);
-    }
-  });
-
   // Listen for undo-state-changed events from Tauri backend
   await listen<UndoStateChangedEvent>('undo-state-changed', (event) => {
     const payload = event.payload;

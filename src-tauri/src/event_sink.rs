@@ -1,10 +1,12 @@
 use dmx_engine::audio::AudioAnalysis;
 use dmx_engine::project::{self, UndoState};
-use dmx_engine::proto::{DisplayBuffer, WledRenderTarget};
+use dmx_engine::proto::{DisplayBuffer, RenderUpdate, WledRenderTarget, render_update::Data};
 use dmx_runtime::events::EventSink;
 use prost::Message;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter};
 
 // =============================================================================
@@ -20,29 +22,17 @@ use tauri::{AppHandle, Emitter};
 // 4. Frontend signals "ready" again after processing
 
 static PROJECT_DIRTY: AtomicBool = AtomicBool::new(false);
-static FRONTEND_READY: AtomicBool = AtomicBool::new(true); // Start ready for initial update
+static FRONTEND_READY: AtomicBool = AtomicBool::new(false); // Set once the frontend subscribes
+
+/// Channel to carry serialized projects.
+static PROJECT_CHANNEL: Mutex<Option<Channel>> = Mutex::new(None);
+
+/// Channel to carry serialized render previews.
+static RENDER_CHANNEL: Mutex<Option<Channel>> = Mutex::new(None);
 
 /// Maximum size for visualization buffers sent to frontend.
 /// Larger displays are downsampled to reduce IPC overhead.
 const MAX_VISUALIZATION_SIZE: u32 = 20;
-
-#[derive(Clone, Serialize)]
-struct DmxRenderEvent {
-    output_id: String,
-    data: Vec<u8>,
-}
-
-#[derive(Clone, Serialize)]
-struct WledRenderEvent {
-    output_id: String,
-    data: Vec<u8>,
-}
-
-#[derive(Clone, Serialize)]
-struct DisplayRenderEvent {
-    display_id: String,
-    data: Vec<u8>,
-}
 
 #[derive(Clone, Serialize)]
 struct RenderErrorEvent {
@@ -72,13 +62,6 @@ struct AudioDeviceListChangedEvent {
     devices: Vec<AudioInputDevice>,
 }
 
-/// Payload for the project-updated event.
-#[derive(Clone, Serialize)]
-struct ProjectUpdatedPayload {
-    project_binary: Vec<u8>,
-    load_count: u64,
-}
-
 /// Payload for the undo-state-changed event
 #[derive(Clone, Serialize)]
 pub struct UndoStatePayload {
@@ -105,48 +88,74 @@ fn emit<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
     }
 }
 
-/// Emits a project-updated event (low-level, called when frontend is ready).
-fn emit_project_update_impl(app: &AppHandle) {
-    let (project_binary, load_count) = project::get_with_load_count();
-    emit(
-        app,
-        "project-updated",
-        ProjectUpdatedPayload {
-            project_binary,
-            load_count,
-        },
-    );
+fn send(channel: &Mutex<Option<Channel>>, message: &impl Message) {
+    let bytes = message.encode_to_vec();
+
+    let channel = channel.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(channel) = channel.as_ref()
+        && let Err(e) = channel.send(InvokeResponseBody::Raw(bytes))
+    {
+        log::error!("Failed to send to frontend: {e}");
+    }
+}
+
+fn send_render_update(id: u64, data: Data) {
+    let update = RenderUpdate {
+        id,
+        data: Some(data),
+    };
+    send(&RENDER_CHANNEL, &update);
+}
+
+/// Directs render previews to `channel`.
+pub fn subscribe_to_render(channel: Channel) {
+    *RENDER_CHANNEL
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(channel);
+}
+
+/// Directs project updates to `channel`, starting with the current project.
+pub fn subscribe_to_project(channel: Channel) {
+    *PROJECT_CHANNEL
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(channel);
+    PROJECT_DIRTY.store(true, Ordering::Release);
+    frontend_ready();
 }
 
 /// Emits undo-state-changed event. Called separately from project updates
 /// since undo state changes are infrequent and should be immediate.
 fn emit_undo_state(app: &AppHandle) {
     if let Ok(undo_state) = project::get_undo_state() {
-        emit(app, "undo-state-changed", UndoStatePayload::from(undo_state));
+        emit(
+            app,
+            "undo-state-changed",
+            UndoStatePayload::from(undo_state),
+        );
     }
 }
 
 /// Marks the project as dirty and emits update if frontend is ready.
 /// This is the single entry point for all project update emissions.
-fn emit_project_update(app: &AppHandle) {
+fn emit_project_update() {
     PROJECT_DIRTY.store(true, Ordering::Release);
 
     // Check if frontend is ready (and clear the flag atomically if so)
     if FRONTEND_READY.swap(false, Ordering::AcqRel) {
         PROJECT_DIRTY.store(false, Ordering::Release);
-        emit_project_update_impl(app);
+        send(&PROJECT_CHANNEL, &project::get_update());
     }
     // Otherwise, update will be sent when frontend signals ready
 }
 
 /// Called by the frontend when it's ready for the next project update.
-pub fn frontend_ready(app: &AppHandle) {
+pub fn frontend_ready() {
     FRONTEND_READY.store(true, Ordering::Release);
 
     // Check if project is dirty (and clear the flag atomically if so)
     if PROJECT_DIRTY.swap(false, Ordering::AcqRel) {
         FRONTEND_READY.store(false, Ordering::Release);
-        emit_project_update_impl(app);
+        send(&PROJECT_CHANNEL, &project::get_update());
     }
     // Otherwise, update will be sent when project changes
 }
@@ -167,32 +176,17 @@ impl TauriEventSink {
 
 impl EventSink for TauriEventSink {
     fn dmx_render(&self, output_id: u64, data: &[u8]) {
-        self.emit(
-            "dmx-render",
-            DmxRenderEvent {
-                output_id: output_id.to_string(),
-                data: data.to_vec(),
-            },
-        );
+        send_render_update(output_id, Data::Dmx(data.to_vec()));
     }
 
     fn wled_render(&self, output_id: u64, target: &WledRenderTarget) {
-        self.emit(
-            "wled-render",
-            WledRenderEvent {
-                output_id: output_id.to_string(),
-                data: target.encode_to_vec(),
-            },
-        );
+        send_render_update(output_id, Data::Wled(target.clone()));
     }
 
     fn display_render(&self, display_id: u64, buffer: &DisplayBuffer) {
-        self.emit(
-            "display-render",
-            DisplayRenderEvent {
-                display_id: display_id.to_string(),
-                data: buffer.downsample(MAX_VISUALIZATION_SIZE).encode_to_vec(),
-            },
+        send_render_update(
+            display_id,
+            Data::Display(buffer.downsample(MAX_VISUALIZATION_SIZE)),
         );
     }
 
@@ -211,7 +205,7 @@ impl EventSink for TauriEventSink {
     }
 
     fn project_updated(&self) {
-        emit_project_update(&self.app);
+        emit_project_update();
     }
 
     fn undo_state_changed(&self) {

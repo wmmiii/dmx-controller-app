@@ -133,6 +133,7 @@ pub fn run() {
             project::undo_project,
             project::redo_project,
             project::get_undo_state,
+            project::subscribe_to_project,
             project::request_update,
             project::toggle_tile,
             project::delete_visualizer,
@@ -143,6 +144,7 @@ pub fn run() {
             cas::read_cas_blob,
             render::render_dmx,
             render::set_render_mode,
+            render::subscribe_to_render,
             commands::compile_visualizer,
             commands::get_builtin_visualizers,
             #[cfg(desktop)]

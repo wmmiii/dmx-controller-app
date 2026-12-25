@@ -4,6 +4,9 @@ use dmx_engine::{
 };
 use prost::Message;
 use std::sync::PoisonError;
+use tauri::ipc::Channel;
+
+use crate::event_sink;
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
@@ -15,6 +18,11 @@ pub fn render_dmx(output_id: String, system_t: u64, frame: u32) -> Result<Vec<u8
     let universe = render::render_dmx(oid, system_t, frame).map_err(|e| e.to_string())?;
 
     Ok(universe.to_vec())
+}
+
+#[tauri::command]
+pub fn subscribe_to_render(channel: Channel) {
+    event_sink::subscribe_to_render(channel);
 }
 
 #[tauri::command]

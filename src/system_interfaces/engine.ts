@@ -1,8 +1,7 @@
 import { fromBinary, toBinary } from '@bufbuild/protobuf';
-import { DisplayBufferSchema } from '@dmx-controller/proto/display_pb';
+import { RenderUpdateSchema } from '@dmx-controller/proto/ipc_pb';
 import { RenderMode, RenderModeSchema } from '@dmx-controller/proto/render_pb';
-import { WledRenderTargetSchema } from '@dmx-controller/proto/wled_pb';
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import {
@@ -14,21 +13,6 @@ import {
 } from '../engine/renderRouter';
 
 // Event payload types from Tauri backend
-interface DmxRenderEvent {
-  output_id: string;
-  data: number[];
-}
-
-interface WledRenderEvent {
-  output_id: string;
-  data: number[];
-}
-
-interface DisplayRenderEvent {
-  display_id: string;
-  data: number[];
-}
-
 interface RenderErrorEvent {
   output_id: string;
   message: string;
@@ -49,38 +33,24 @@ initRenderListeners();
  * Listeners exist for the lifetime of the application.
  */
 async function initRenderListeners(): Promise<void> {
-  // Listen for DMX render events from Tauri backend
-  await listen<DmxRenderEvent>('dmx-render', (event) => {
-    const payload = event.payload;
-    const outputId = BigInt(payload.output_id);
-    const data = new Uint8Array(payload.data);
-
-    // Trigger subscriptions in renderRouter
-    triggerDmxSubscriptions(outputId, data);
-  });
-
-  // Listen for WLED render events from Tauri backend
-  await listen<WledRenderEvent>('wled-render', (event) => {
-    const payload = event.payload;
-    const outputId = BigInt(payload.output_id);
-    const data = fromBinary(
-      WledRenderTargetSchema,
-      new Uint8Array(payload.data),
+  const channel = new Channel<ArrayBuffer>((message) => {
+    const { id, data } = fromBinary(
+      RenderUpdateSchema,
+      new Uint8Array(message),
     );
-
-    // Trigger subscriptions in renderRouter
-    triggerWledSubscriptions(outputId, data);
+    switch (data.case) {
+      case 'dmx':
+        triggerDmxSubscriptions(id, data.value);
+        break;
+      case 'wled':
+        triggerWledSubscriptions(id, data.value);
+        break;
+      case 'display':
+        triggerDisplaySubscriptions(id, data.value);
+        break;
+    }
   });
-
-  // Listen for display render events from Tauri backend
-  await listen<DisplayRenderEvent>('display-render', (event) => {
-    const payload = event.payload;
-    const displayId = BigInt(payload.display_id);
-    const data = fromBinary(DisplayBufferSchema, new Uint8Array(payload.data));
-
-    // Trigger subscriptions in renderRouter
-    triggerDisplaySubscriptions(displayId, data);
-  });
+  await invoke('subscribe_to_render', { channel });
 
   // Listen for render error events from Tauri backend
   await listen<RenderErrorEvent>('render-error', (event) => {

@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package dmx_controller;
+
+import "proto/display.proto";
+import "proto/project.proto";
+import "proto/wled.proto";
+
+// Messages exchanged between the desktop UI and its backend. Never persisted.
+
+message ProjectUpdate {
+  Project project = 1;
+  // Changes only when a project is loaded or created, not when it is edited.
+  uint64 load_count = 2;
+}
+
+message SaveProjectRequest {
+  Project project = 1;
+  // Describes the change on the undo stack.
+  string description = 2;
+  bool undoable = 3;
+}
+
+// The latest frame of one output or display, for the live previews.
+message RenderUpdate {
+  // An output id for dmx and wled, or a display id for display.
+  uint64 id = 1;
+
+  oneof data {
+    bytes dmx = 2;
+    WledRenderTarget wled = 3;
+    DisplayBuffer display = 4;
+  }
+}
+
+message VisualizerCompilationResult {
+  bool success = 1;
+  string error_message = 2;
+  uint32 error_line = 3;
+}

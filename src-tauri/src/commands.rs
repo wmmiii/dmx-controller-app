@@ -5,7 +5,7 @@ use dmx_runtime::runtime::Runtime;
 use dmx_runtime::util::now_ms;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::State;
 
 #[cfg(desktop)]
 use dmx_runtime::audio_input::AudioInputDevice;
@@ -66,8 +66,8 @@ pub fn set_bpm(bpm: u16) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn frontend_ready_for_update(app: AppHandle) -> Result<(), String> {
-    event_sink::frontend_ready(&app);
+pub async fn frontend_ready_for_update() -> Result<(), String> {
+    event_sink::frontend_ready();
     Ok(())
 }
 

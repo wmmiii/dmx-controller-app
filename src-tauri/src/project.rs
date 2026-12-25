@@ -1,26 +1,37 @@
 use dmx_engine::project;
-use dmx_engine::proto::FatProject;
+use dmx_engine::proto::{FatProject, SaveProjectRequest};
 use dmx_engine::tile::toggle_tile as engine_toggle_tile;
 use dmx_engine::visualizer::utils as visualizer_utils;
 use dmx_runtime::runtime::Runtime;
 use dmx_runtime::util::now_ms;
+use prost::Message;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, State};
 
 use crate::cas::{read_cas_bytes, write_cas_bytes};
-use crate::event_sink::UndoStatePayload;
+use crate::event_sink::{self, UndoStatePayload};
+
+fn raw_body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes),
+        InvokeBody::Json(_) => Err("Expected a raw request body".to_string()),
+    }
+}
 
 /// Saves project state with undo support and persistence.
 #[tauri::command]
 pub async fn save_project(
-    project_binary: Vec<u8>,
-    description: String,
-    undoable: bool,
+    request: Request<'_>,
     runtime: State<'_, Arc<Runtime>>,
 ) -> Result<(), String> {
+    let request = SaveProjectRequest::decode(raw_body(&request)?)
+        .map_err(|e| format!("Failed to decode save request: {e}"))?;
+    let project = request.project.ok_or("Save request has no project")?;
+
     // 1. Update engine state + undo stack
-    project::save_snapshot(&project_binary, &description, undoable)?;
+    project::save_snapshot(project, &request.description, request.undoable)?;
 
     // 2. Emit, persist, and rebuild output loops
     runtime.finalize_project_modification().await
@@ -30,10 +41,10 @@ pub async fn save_project(
 /// Used for live updates during drag operations.
 #[tauri::command]
 pub async fn update_project(
-    project_binary: Vec<u8>,
+    request: Request<'_>,
     runtime: State<'_, Arc<Runtime>>,
 ) -> Result<(), String> {
-    project::update(&project_binary)?;
+    project::update(raw_body(&request)?)?;
 
     runtime.finalize_transient_project_modification().await
 }
@@ -59,7 +70,15 @@ pub fn get_undo_state() -> Result<UndoStatePayload, String> {
     Ok(UndoStatePayload::from(state))
 }
 
-/// Emits project-updated event with the current project state.
+/// Streams project updates to `channel`, starting with the current project.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub fn subscribe_to_project(channel: Channel, runtime: State<'_, Arc<Runtime>>) {
+    event_sink::subscribe_to_project(channel);
+    runtime.events.undo_state_changed();
+}
+
+/// Sends the current project state to the frontend.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value, clippy::unnecessary_wraps)]
 pub fn request_update(runtime: State<'_, Arc<Runtime>>) -> Result<(), String> {
@@ -75,7 +94,6 @@ pub fn request_update(runtime: State<'_, Arc<Runtime>>) -> Result<(), String> {
 #[tauri::command]
 pub async fn export_project(app: AppHandle) -> Result<bool, String> {
     use dmx_engine::proto;
-    use prost::Message;
     use tauri_plugin_dialog::DialogExt;
 
     // Get the project from the engine and decode it
@@ -130,7 +148,6 @@ pub async fn import_project(
     app: AppHandle,
     runtime: State<'_, Arc<Runtime>>,
 ) -> Result<(), String> {
-    use prost::Message;
     use tauri_plugin_dialog::DialogExt;
 
     let path = app

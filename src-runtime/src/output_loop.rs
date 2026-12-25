@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 
 use crate::artnet::ArtnetState;
 use crate::events::EventSink;
-use crate::util::now_ms;
+use crate::util::{now_ms, sleep_until_next_frame};
 use crate::sacn::SacnState;
 use crate::serial::SerialState;
 use crate::wled::WledState;
@@ -313,6 +313,7 @@ impl OutputLoopManager {
 
         let frame_duration = frame_duration(target_fps);
         let mut frame = 0u32;
+        let mut frame_start = Instant::now();
 
         log::info!("Starting output loop {output_id} ({output_type:?}) at {target_fps} FPS");
 
@@ -322,8 +323,6 @@ impl OutputLoopManager {
                 log::info!("Output loop {output_id} cancelled");
                 break;
             }
-
-            let loop_start = Instant::now();
 
             // Render the frame
             let system_t = now_ms();
@@ -409,21 +408,7 @@ impl OutputLoopManager {
 
             frame = frame.wrapping_add(1);
 
-            // Sleep to maintain target FPS.
-            // tokio::time::sleep can be delayed 100ms+ on Windows when the tokio scheduler
-            // is busy with Tauri/WebView work. block_in_place runs the sleep on an OS thread,
-            // bypassing the tokio scheduler entirely for precise frame timing.
-            let elapsed = loop_start.elapsed();
-            if let Some(remaining) = frame_duration.checked_sub(elapsed) {
-                const SPIN_BUDGET: Duration = Duration::from_millis(3);
-                tokio::task::block_in_place(|| {
-                    let sleep_duration = remaining.saturating_sub(SPIN_BUDGET);
-                    std::thread::sleep(sleep_duration);
-                    while loop_start.elapsed() < frame_duration {
-                        std::hint::spin_loop();
-                    }
-                });
-            }
+            sleep_until_next_frame(&mut frame_start, frame_duration);
         }
 
         Ok(())

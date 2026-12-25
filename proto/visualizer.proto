@@ -8,13 +8,6 @@ message Visualizer {
   string glsl_source = 2;
 }
 
-// Compilation result.
-message VisualizerCompilationResult {
-  bool success = 1;
-  string error_message = 2;
-  uint32 error_line = 3;
-}
-
 // Tree node for composing visualizers at render time.
 message VisualizerNode {
   oneof node {

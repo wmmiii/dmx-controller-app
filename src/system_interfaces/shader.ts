@@ -1,8 +1,10 @@
 import { fromBinary } from '@bufbuild/protobuf';
 import {
-  Visualizer,
   VisualizerCompilationResult,
   VisualizerCompilationResultSchema,
+} from '@dmx-controller/proto/ipc_pb';
+import {
+  Visualizer,
   VisualizerSchema,
 } from '@dmx-controller/proto/visualizer_pb';
 import { invoke } from '@tauri-apps/api/core';

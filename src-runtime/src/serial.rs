@@ -10,6 +10,7 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct SerialState {
     dmx_ports: std::sync::Mutex<HashMap<String, (String, DMXSerial)>>, // output_id -> (port_name, connection)
+    available_ports: std::sync::Mutex<Vec<String>>,
     watcher_cancel_tx: std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>>,
 }
 
@@ -43,8 +44,6 @@ impl SerialState {
         state: Arc<SerialState>,
         mut cancel_rx: tokio::sync::watch::Receiver<bool>,
     ) {
-        let mut known_ports: Vec<String> = Vec::new();
-
         loop {
             // Check for cancellation
             if *cancel_rx.borrow() {
@@ -55,6 +54,10 @@ impl SerialState {
             if let Ok(current_ports) = available_ports() {
                 let current_port_names: Vec<String> =
                     current_ports.into_iter().map(|p| p.port_name).collect();
+                let known_ports = std::mem::replace(
+                    &mut *lock_or_recover(&state.available_ports, "Available ports"),
+                    current_port_names.clone(),
+                );
 
                 // Find newly appeared ports
                 let new_ports: Vec<String> = current_port_names
@@ -85,8 +88,6 @@ impl SerialState {
                         log::error!("Failed to auto-bind after port detection: {e}");
                     }
                 }
-
-                known_ports = current_port_names;
             }
 
             // Sleep for a short interval before checking again
@@ -205,14 +206,8 @@ impl SerialState {
 
     /// Auto-bind serial outputs to their last known ports if available
     pub fn auto_bind_serial_outputs(&self) -> Result<(), String> {
-        // Get the list of available ports
-        let available_port_names: Vec<String> = match available_ports() {
-            Ok(ports) => ports.into_iter().map(|p| p.port_name).collect(),
-            Err(e) => {
-                log::warn!("Failed to list available ports for auto-binding: {e}");
-                return Ok(()); // Don't fail the whole operation
-            }
-        };
+        let available_port_names =
+            lock_or_recover(&self.available_ports, "Available ports").clone();
 
         // Extract serial output configurations from project (avoid holding lock during I/O)
         // Returns: Vec<(output_id, desired_port)>
@@ -250,7 +245,7 @@ impl SerialState {
                 .filter(|port| !port.is_empty());
 
             let needs_rebind = match (&current_port, desired_port) {
-                (None, None) => false, // Not bound and no port desired - nothing to do
+                (None, None) => false,   // Not bound and no port desired - nothing to do
                 (None, Some(_)) => true, // Not bound but should be - bind it
                 (Some(current), None) => {
                     // Bound but no port desired - unbind it

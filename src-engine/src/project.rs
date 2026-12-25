@@ -9,7 +9,7 @@ use crate::{
     project_util::rand_id,
     proto::{
         BeatMetadata, ControllerBindingsMap, ControllerMapping, FixtureDefinitions, Patch, Project,
-        Scene,
+        ProjectUpdate, Scene,
     },
 };
 
@@ -117,20 +117,13 @@ where
     Ok(result)
 }
 
-/// Replaces the whole project with a snapshot decoded from `project_binary`.
+/// Replaces the whole project.
 ///
 /// # Arguments
-/// * `project_binary` - Binary protobuf representation of the project
+/// * `project` - The new project state
 /// * `description` - Human-readable description of the change
 /// * `undoable` - Whether this operation should be added to the undo stack
-pub fn save_snapshot(
-    project_binary: &[u8],
-    description: &str,
-    undoable: bool,
-) -> Result<(), String> {
-    let project =
-        Project::decode(project_binary).map_err(|e| format!("Failed to decode project: {e}"))?;
-
+pub fn save_snapshot(project: Project, description: &str, undoable: bool) -> Result<(), String> {
     save(description, undoable, move |p| {
         *p = project;
         Ok(())
@@ -297,12 +290,14 @@ pub fn get() -> Result<Vec<u8>, String> {
     Ok(state.project.encode_to_vec())
 }
 
-/// Like [`get`], with a count that changes only when a project is loaded or
-/// created, not when it is edited.
+/// Returns the current project as an update to send to the UI.
 #[must_use]
-pub fn get_with_load_count() -> (Vec<u8>, u64) {
+pub fn get_update() -> ProjectUpdate {
     let state = lock_project_state();
-    (state.project.encode_to_vec(), state.load_count)
+    ProjectUpdate {
+        project: Some(state.project.clone()),
+        load_count: state.load_count,
+    }
 }
 
 /// Executes a closure with mutable access to the project.
@@ -451,7 +446,7 @@ mod tests {
         let reader = std::thread::spawn(|| with_project::<(), _>(|_| panic!("render failed")));
         assert!(reader.join().is_err());
 
-        save_snapshot(&test_project("after").encode_to_vec(), "Rename", true).unwrap();
+        save_snapshot(test_project("after"), "Rename", true).unwrap();
         assert_eq!(with_project(|p| Ok(p.name.clone())).unwrap(), "after");
     }
 
@@ -470,19 +465,19 @@ mod tests {
         let _guard = lock_test_state();
 
         load(test_project("same")).unwrap();
-        let (_, first) = get_with_load_count();
+        let first = get_update().load_count;
 
-        save_snapshot(&test_project("edited").encode_to_vec(), "Edit", true).unwrap();
+        save_snapshot(test_project("edited"), "Edit", true).unwrap();
         update(&test_project("previewed").encode_to_vec()).unwrap();
         undo().unwrap();
         redo().unwrap();
-        assert_eq!(get_with_load_count().1, first);
+        assert_eq!(get_update().load_count, first);
 
         load(test_project("same")).unwrap();
-        assert_eq!(get_with_load_count().1, first + 1);
+        assert_eq!(get_update().load_count, first + 1);
 
         new_project().unwrap();
-        assert_eq!(get_with_load_count().1, first + 2);
+        assert_eq!(get_update().load_count, first + 2);
     }
 
     #[test]
@@ -509,8 +504,8 @@ mod tests {
 
         // Seed some undoable history on top of an initial project.
         load(test_project("original")).unwrap();
-        save_snapshot(&test_project("edit-1").encode_to_vec(), "Edit 1", true).unwrap();
-        save_snapshot(&test_project("edit-2").encode_to_vec(), "Edit 2", true).unwrap();
+        save_snapshot(test_project("edit-1"), "Edit 1", true).unwrap();
+        save_snapshot(test_project("edit-2"), "Edit 2", true).unwrap();
         assert!(get_undo_state().unwrap().can_undo);
 
         // Loading a new project must wipe the accumulated history.
@@ -530,7 +525,7 @@ mod tests {
         let _guard = lock_test_state();
 
         load(test_project("base")).unwrap();
-        save_snapshot(&test_project("modified").encode_to_vec(), "Modify", true).unwrap();
+        save_snapshot(test_project("modified"), "Modify", true).unwrap();
 
         let undone = undo().unwrap();
         assert_eq!(

@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 use crate::ddp::DdpState;
 use crate::events::EventSink;
 use crate::util::lock_or_recover;
-use crate::util::now_ms;
+use crate::util::{now_ms, sleep_until_next_frame};
 use crate::shader::ShaderState;
 
 const DEFAULT_DISPLAY_FPS: u32 = 30;
@@ -151,6 +151,7 @@ impl DisplayLoopManager {
     ) -> Result<(), String> {
         let frame_duration = Duration::from_nanos(1_000_000_000 / u64::from(DEFAULT_DISPLAY_FPS));
         let mut frame = 0u32;
+        let mut frame_start = Instant::now();
 
         log::info!(
             "Starting unified display loop at {DEFAULT_DISPLAY_FPS} FPS (visualization at {VISUALIZATION_FPS} FPS)"
@@ -162,8 +163,6 @@ impl DisplayLoopManager {
                 log::info!("Display loop cancelled");
                 break;
             }
-
-            let loop_start = Instant::now();
 
             let system_t = now_ms();
 
@@ -262,7 +261,9 @@ impl DisplayLoopManager {
 
                 let buffer = render_display_buffer(*display_id, &data, shader_state.as_ref());
 
-                events.display_render(*display_id, &buffer);
+                if frame % (DEFAULT_DISPLAY_FPS / VISUALIZATION_FPS) == 0 {
+                    events.display_render(*display_id, &buffer);
+                }
                 buffers.insert(*display_id, buffer);
             }
 
@@ -283,18 +284,7 @@ impl DisplayLoopManager {
 
             frame = frame.wrapping_add(1);
 
-            // Sleep to maintain target FPS
-            let elapsed = loop_start.elapsed();
-            if let Some(remaining) = frame_duration.checked_sub(elapsed) {
-                const SPIN_BUDGET: Duration = Duration::from_millis(3);
-                tokio::task::block_in_place(|| {
-                    let sleep_duration = remaining.saturating_sub(SPIN_BUDGET);
-                    std::thread::sleep(sleep_duration);
-                    while loop_start.elapsed() < frame_duration {
-                        std::hint::spin_loop();
-                    }
-                });
-            }
+            sleep_until_next_frame(&mut frame_start, frame_duration);
         }
 
         Ok(())

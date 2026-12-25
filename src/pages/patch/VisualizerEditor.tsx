@@ -3,9 +3,9 @@ import {
   ColorPaletteSchema,
   ColorSchema,
 } from '@dmx-controller/proto/color_pb';
+import { VisualizerCompilationResult } from '@dmx-controller/proto/ipc_pb';
 import {
   Visualizer,
-  VisualizerCompilationResult,
   VisualizerSchema,
 } from '@dmx-controller/proto/visualizer_pb';
 import { useQuery } from '@tanstack/react-query';
