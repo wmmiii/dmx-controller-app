@@ -18,7 +18,7 @@ import {
   resizeSpan,
 } from '../util/timecodeUtils';
 
-export type LaneInteractionState =
+type LaneInteractionState =
   | {
       type: 'create';
       laneIndex: number;

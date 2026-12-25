@@ -69,13 +69,13 @@ export function PaletteSwatch({
               <Button icon={<BiTrash />} variant="warning" onClick={onDelete}>
                 Delete palette
               </Button>
-                <TextInput
-                title='Name'
-                  value={palette.name}
-                  onChange={(v) => {
-                    palette.name = v;
-                    update();
-                  }}
+              <TextInput
+                title="Name"
+                value={palette.name}
+                onChange={(v) => {
+                  palette.name = v;
+                  update();
+                }}
               />
               {binding && (
                 <ControllerConnection

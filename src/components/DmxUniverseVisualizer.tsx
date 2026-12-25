@@ -50,9 +50,7 @@ export function DmxUniverseVisualizer({
   const [error, setError] = useState<RenderError | null>(null);
 
   const dmxOutput = getOutput(project, dmxOutputId).output.value as
-    | SerialDmxOutput
-    | SacnDmxOutput
-    | ArtnetDmxOutput;
+    SerialDmxOutput | SacnDmxOutput | ArtnetDmxOutput;
 
   const fixtureMapping: (FixtureDetails | undefined)[] = useMemo(() => {
     if (dmxOutput.fixtures == null) {

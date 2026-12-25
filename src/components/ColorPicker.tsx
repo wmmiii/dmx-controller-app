@@ -142,7 +142,7 @@ export function ColorPicker({
           onChange={(text) => {
             const rgb = parseHexColor(text);
             if (rgb) {
-              onChange(withChange({ ...rgb, white: 0 }));
+              onFinalize(withChange({ ...rgb, white: 0 }));
             }
           }}
         />

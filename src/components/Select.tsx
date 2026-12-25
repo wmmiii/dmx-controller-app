@@ -17,8 +17,7 @@ interface SelectGroup<T extends string | number> {
 }
 
 type SelectItems<T extends string | number> =
-  | SelectOption<T>[]
-  | SelectGroup<T>[];
+  SelectOption<T>[] | SelectGroup<T>[];
 
 function isGrouped<T extends string | number>(
   items: SelectItems<T>,

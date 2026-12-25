@@ -218,9 +218,7 @@ export function DmxFixtureList({
                 Object.values(
                   (
                     o.output.value as
-                      | SacnDmxOutput
-                      | ArtnetDmxOutput
-                      | SerialDmxOutput
+                      SacnDmxOutput | ArtnetDmxOutput | SerialDmxOutput
                   ).fixtures,
                 ),
               )
@@ -390,9 +388,7 @@ function EditDefinitionDialog({
                 Object.values(
                   (
                     o.output.value as
-                      | SacnDmxOutput
-                      | ArtnetDmxOutput
-                      | SerialDmxOutput
+                      SacnDmxOutput | ArtnetDmxOutput | SerialDmxOutput
                   ).fixtures,
                 ),
               )

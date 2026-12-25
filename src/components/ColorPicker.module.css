@@ -51,8 +51,8 @@
 
 /* Starts a new row even when the W column is hidden. */
 .hex-label {
-  padding-left: calc(var(--space-0-5) + 1px);
   grid-column: 1;
+  padding-left: calc(var(--space-0-5) + 1px);
 }
 
 .hex-input {

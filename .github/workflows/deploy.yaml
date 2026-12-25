@@ -25,26 +25,16 @@ jobs:
       - name: Test
         run: pnpm test
 
-  deploy:
-    name: Deploy
-
-    needs: test
-
-    permissions:
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  # Separate from the deploy job, and run alongside the tests, because a fresh
+  # artifact can take a while to become visible to deploy-pages.
+  # See https://github.com/actions/deploy-pages/issues/451
+  package:
+    name: Package
 
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
         uses: actions/checkout@v5
-
-      - name: Setup
-        uses: ./.github/setup
 
       - name: Resolve symlinks for deployment
         run: |
@@ -66,6 +56,21 @@ jobs:
         with:
           path: web
 
+  deploy:
+    name: Deploy
+
+    needs: [test, package]
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -47,8 +47,7 @@ function actionsEqual(a: InputBinding, b: InputBinding): boolean {
  * Represents a location in the binding hierarchy.
  */
 export type BindingContext =
-  | { type: 'live_page' }
-  | { type: 'scene'; sceneId: bigint };
+  { type: 'live_page' } | { type: 'scene'; sceneId: bigint };
 
 export function contextName(project: Project, context: BindingContext) {
   switch (context.type) {

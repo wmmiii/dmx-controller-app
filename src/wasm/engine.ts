@@ -144,8 +144,7 @@ export interface ActivePlaylistSelection {
 
 function orderKind(
   orderCase:
-    | Playlist['patternOrder']['case']
-    | Playlist['paletteOrder']['case'],
+    Playlist['patternOrder']['case'] | Playlist['paletteOrder']['case'],
 ): number | null {
   switch (orderCase) {
     case 'patternHold':
@@ -168,8 +167,7 @@ function orderKind(
  */
 export function getActivePlaylistSelection(
   orderCase:
-    | Playlist['patternOrder']['case']
-    | Playlist['paletteOrder']['case'],
+    Playlist['patternOrder']['case'] | Playlist['paletteOrder']['case'],
   holdIndex: number,
   len: number,
   offsetMs: bigint,

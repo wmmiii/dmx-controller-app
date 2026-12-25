@@ -333,28 +333,30 @@ package.json                # Add ilda:dev and ilda:build scripts
 ### ILDA Format 5 Specification
 
 **Header (32 bytes)**
-| Offset | Size | Description |
-|--------|------|-------------|
-| 0 | 4 | Signature: "ILDA" (0x494C4441) |
-| 4 | 3 | Reserved (zeros) |
-| 7 | 1 | Format code: 5 |
-| 8 | 8 | Frame name (padded with zeros) |
-| 16 | 8 | Company name (padded with zeros) |
-| 24 | 2 | Point count (big-endian uint16) |
-| 26 | 2 | Frame number (big-endian uint16, 0-indexed) |
-| 28 | 2 | Total frames (big-endian uint16) |
-| 30 | 1 | Scanner head (0) |
-| 31 | 1 | Reserved (0) |
+
+| Offset | Size | Description                                 |
+| ------ | ---- | ------------------------------------------- |
+| 0      | 4    | Signature: "ILDA" (0x494C4441)              |
+| 4      | 3    | Reserved (zeros)                            |
+| 7      | 1    | Format code: 5                              |
+| 8      | 8    | Frame name (padded with zeros)              |
+| 16     | 8    | Company name (padded with zeros)            |
+| 24     | 2    | Point count (big-endian uint16)             |
+| 26     | 2    | Frame number (big-endian uint16, 0-indexed) |
+| 28     | 2    | Total frames (big-endian uint16)            |
+| 30     | 1    | Scanner head (0)                            |
+| 31     | 1    | Reserved (0)                                |
 
 **Point (8 bytes each)**
-| Offset | Size | Description |
-|--------|------|-------------|
-| 0 | 2 | X coordinate (big-endian int16, -32768 to 32767) |
-| 2 | 2 | Y coordinate (big-endian int16, -32768 to 32767) |
-| 4 | 1 | Status: bit 6 = blanking, bit 7 = last point |
-| 5 | 1 | Blue (0-255) |
-| 6 | 1 | Green (0-255) |
-| 7 | 1 | Red (0-255) |
+
+| Offset | Size | Description                                      |
+| ------ | ---- | ------------------------------------------------ |
+| 0      | 2    | X coordinate (big-endian int16, -32768 to 32767) |
+| 2      | 2    | Y coordinate (big-endian int16, -32768 to 32767) |
+| 4      | 1    | Status: bit 6 = blanking, bit 7 = last point     |
+| 5      | 1    | Blue (0-255)                                     |
+| 6      | 1    | Green (0-255)                                    |
+| 7      | 1    | Red (0-255)                                      |
 
 **End of file**: Header with point count = 0
 
