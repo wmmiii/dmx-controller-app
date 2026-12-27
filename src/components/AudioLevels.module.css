@@ -8,7 +8,8 @@
 
 .band {
   flex: 1;
-  width: 1em;
+  width: 16px;
+  min-height: 2px;
   background: var(--col-accent);
   border-radius: var(--dim-border-radius-sm);
 }

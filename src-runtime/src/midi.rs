@@ -2,9 +2,10 @@ use crate::beat::SharedBeatSampler;
 use crate::events::EventSink;
 use crate::util::{lock_or_recover, now_ms};
 use dmx_engine::{
+    beat::UserBeatInput,
     midi::{ActionResult, ControlCommandType, calculate_midi_output, perform_action},
     project,
-    proto::input_binding::Action::BeatMatch,
+    proto::input_binding::Action::{BeatMatch, FirstBeat, SetTempo},
 };
 use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::{Deserialize, Serialize};
@@ -524,9 +525,17 @@ fn handle_action_result(
             return;
         };
 
-        // We want to handle beat matching at the runtime level.
-        if let BeatMatch(_) = action {
-            crate::beat::add_sample(&mut sampler, events, t);
+        match action {
+            // We want to handle beat matching at the runtime level.
+            BeatMatch(_) => crate::beat::add_user_sample(&mut sampler, events, t),
+            FirstBeat(_) => sampler.set_input(UserBeatInput::FirstBeat { t }),
+            SetTempo(_) => {
+                if let Ok(Some(beat)) = project::with_project(|project| Ok(project.live_beat)) {
+                    let length_ms = beat.length_ms;
+                    sampler.set_input(UserBeatInput::Tempo { length_ms });
+                }
+            }
+            _ => {}
         }
 
         drop(sampler); // Release lock before emitting

@@ -23,7 +23,7 @@ interface LiveBeatProps {
 
 export function LiveBeat({ className }: LiveBeatProps): JSX.Element {
   const { project } = useContext(ProjectContext);
-  const { setBeat, addBeatSample, sampling } = useContext(BeatContext);
+  const { setBpm, addBeatSample, sampling } = useContext(BeatContext);
   const indicatorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -96,8 +96,8 @@ export function LiveBeat({ className }: LiveBeatProps): JSX.Element {
 
       <NumberInput
         mode="bpm"
-        value={Math.floor(60_000 / (project.liveBeat!.lengthMs || NaN))}
-        onFinalize={(v) => setBeat(60_000 / v)}
+        value={60_000 / (project.liveBeat!.lengthMs || NaN)}
+        onFinalize={setBpm}
       />
 
       <ControllerConnection

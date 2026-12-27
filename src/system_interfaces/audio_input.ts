@@ -5,8 +5,9 @@ export interface AudioInputDevice {
   name: string;
 }
 
+/** Levels run from 0 at the quietest to 1 at the loudest they have recently been. */
 interface AudioAnalysis {
-  /** 16 logarithmically-spaced frequency bands from ~40 Hz to ~20 kHz. */
+  /** 16 logarithmically-spaced frequency bands from 80 Hz to 8 kHz. */
   bands: number[];
   all: number;
 }

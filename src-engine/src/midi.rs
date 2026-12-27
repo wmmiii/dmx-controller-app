@@ -126,7 +126,7 @@ pub fn perform_action(
             proto::input_binding::Action::FirstBeat(_) => {
                 // Only trigger on binary press (value > 0.5)
                 if binding.input_type() == InputType::Binary && value > 0.5 {
-                    set_first_beat(project).and(Ok(ActionResult::with_action(*action, true)))
+                    set_first_beat(project, t).and(Ok(ActionResult::with_action(*action, true)))
                 } else {
                     Ok(ActionResult::unchanged())
                 }

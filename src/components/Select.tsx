@@ -30,8 +30,10 @@ interface SelectProps<T extends string | number> {
   onChange: (value: T) => void;
   options: SelectItems<T>;
   placeholder?: string;
+  title?: string;
   disabled?: boolean;
   className?: string;
+  children?: ReactNode;
 }
 
 export function Select<T extends string | number>({
@@ -39,8 +41,10 @@ export function Select<T extends string | number>({
   onChange,
   options,
   placeholder,
+  title,
   disabled,
   className,
+  children,
 }: SelectProps<T>) {
   const grouped = isGrouped(options);
 
@@ -68,10 +72,15 @@ export function Select<T extends string | number>({
       onValueChange={(newValue) => onChange(newValue as T)}
       disabled={disabled}
     >
-      <BaseSelect.Trigger className={clsx(styles.trigger, className)}>
-        <BaseSelect.Value placeholder={placeholder}>
-          {selectedOption?.label}
-        </BaseSelect.Value>
+      <BaseSelect.Trigger
+        className={clsx(styles.trigger, className)}
+        title={title}
+      >
+        {children ?? (
+          <BaseSelect.Value placeholder={placeholder}>
+            {selectedOption?.label}
+          </BaseSelect.Value>
+        )}
         <BaseSelect.Icon className={styles.icon}>
           <BiChevronDown />
         </BaseSelect.Icon>

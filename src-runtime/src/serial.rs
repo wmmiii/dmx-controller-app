@@ -104,6 +104,8 @@ impl SerialState {
         log::info!("Port watcher loop exited");
     }
 
+    // TODO: Lock each output separately. A write holds `dmx_ports` for ~30ms, so multiple adapters
+    // slow each other down.
     pub(crate) fn output_dmx(&self, output_id: &str, data: &[u8]) -> Result<(), String> {
         let mut ports = self
             .dmx_ports

@@ -5,21 +5,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Number of logarithmically-spaced frequency bands.
 pub const NUM_BANDS: usize = 16;
 
-/// Perceived loudness for each frequency band, normalized to 0.0–1.0.
+/// Loudness of the live audio, from 0.0 at the quietest it has been over the last
+/// few seconds to 1.0 at the loudest. Each band adjusts to its own range.
 #[derive(Serialize, Clone)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct AudioAnalysis {
-    /// 16 logarithmically-spaced frequency bands from ~40 Hz to ~20 kHz.
+    /// 16 logarithmically-spaced frequency bands from 80 Hz to 8 kHz.
     pub bands: [f32; NUM_BANDS],
-    /// Overall peak loudness across all frequencies.
+    /// Over the entire audio signal.
     pub all: f32,
     /// Full-spectrum onset detected this frame (spectral flux across all bands).
     pub beat: bool,
-    /// Bass onset (~40–96 Hz, bands 0-2): kick drums, sub bass.
+    /// Bass onset (below ~250 Hz): kick drums, bass lines.
     pub beat_bass: bool,
-    /// Mid onset (~220–1100 Hz, bands 4-9): snare, guitar, vocals.
+    /// Mid onset (~250 Hz–4 kHz): snare, guitar, vocals.
     pub beat_mid: bool,
-    /// Treble onset (~5–20 kHz, bands 12-15): hi-hats, cymbals.
+    /// Treble onset (~4–10 kHz): hi-hats, cymbals.
     pub beat_treble: bool,
     /// Unix timestamp in milliseconds when this analysis was calculated.
     pub calculated_at_ms: u64,

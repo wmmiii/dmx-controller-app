@@ -22,8 +22,6 @@ interface AudioInputContextType {
   selectedDevice: string | null;
   select: (deviceName: string) => void;
   deselect: () => void;
-  gainDb: number;
-  setGainDb: (db: number) => void;
 }
 
 export const AudioInputContext = createContext<AudioInputContextType>({
@@ -31,8 +29,6 @@ export const AudioInputContext = createContext<AudioInputContextType>({
   selectedDevice: null,
   select: () => {},
   deselect: () => {},
-  gainDb: 0,
-  setGainDb: () => {},
 });
 
 export function AudioInputProvider({
@@ -69,16 +65,6 @@ export function AudioInputProvider({
     save('Deselect audio input device.');
   }, [project, save]);
 
-  const gainDb = project.audioInputGainDb;
-
-  const setGainDb = useCallback(
-    (db: number) => {
-      project.audioInputGainDb = db;
-      save('Set audio input gain.');
-    },
-    [project, save],
-  );
-
   return (
     <AudioInputContext.Provider
       value={{
@@ -86,8 +72,6 @@ export function AudioInputProvider({
         selectedDevice,
         select,
         deselect,
-        gainDb,
-        setGainDb,
       }}
     >
       {children}

@@ -1,16 +1,31 @@
 use cpal::Sample;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use dmx_engine::audio::{AudioAnalysis, update_audio_analysis};
+use dmx_engine::beat::UserBeatInput;
 use dmx_engine::project;
 use serde::Serialize;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
 
-use crate::audio_analysis::FftAnalyzer;
-use crate::beat::SharedBeatSampler;
+use crate::audio_analysis::{AudioAnalyzer, FRAMES_PER_SECOND};
+use crate::beat::{self, SharedBeatSampler};
+use crate::beat_tracker::{BeatGrid, BeatTracker};
 use crate::events::EventSink;
-use crate::util::lock_or_recover;
+use crate::util::{lock_or_recover, now_ms};
+
+const FRAME_MS: f64 = 1000.0 / FRAMES_PER_SECOND as f64;
+const QUEUE_SECONDS: usize = 2;
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
+/// Some devices go quiet without reporting an error, so a stream that delivers
+/// nothing for this long is reopened.
+const STALL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Levels reach the renderer on every frame, but the UI only needs some of them.
+const FRAMES_PER_UI_UPDATE: u32 = 4;
+/// Callbacks arrive with a few milliseconds of jitter, so the clock follows them slowly.
+const CLOCK_SMOOTHING: f64 = 0.01;
 
 /// Suppress ALSA and JACK error messages during audio device enumeration.
 #[cfg(target_os = "linux")]
@@ -78,20 +93,14 @@ pub struct AudioInputDevice {
 
 pub struct AudioInputState {
     /// Sender to stop the stream thread. Dropping or sending stops the stream.
-    stream_stop_tx: StdMutex<Option<std::sync::mpsc::Sender<()>>>,
+    stream_stop_tx: StdMutex<Option<Sender<()>>>,
     /// Handle for the stream thread, joined during shutdown so the cpal stream
     /// is fully dropped before a new one is started.
     stream_thread: StdMutex<Option<std::thread::JoinHandle<()>>>,
-    /// Gate shared with the active stream's callback. Set to false before
-    /// joining the thread so no in-flight `CoreAudio` callbacks can emit stale
-    /// events to the frontend after a device switch.
-    stream_emit_flag: StdMutex<Option<Arc<AtomicBool>>>,
     /// Name of the device currently streaming (to detect when project changes).
     active_device: StdMutex<Option<String>>,
-    /// Linear gain multiplier shared with the audio callback. Stored as f32
-    /// bits in an `AtomicU32` for lock-free reads on the realtime audio thread.
-    /// Updated by the watcher loop from `project.audio_input_gain_db`.
-    gain_linear: Arc<AtomicU32>,
+    /// Opening is retried every tick, so a repeated error is only logged once.
+    last_open_error: StdMutex<Option<String>>,
     events: Arc<dyn EventSink>,
     beat_sampler: SharedBeatSampler,
     watcher_cancel_tx: StdMutex<Option<tokio::sync::watch::Sender<bool>>>,
@@ -102,9 +111,8 @@ impl AudioInputState {
         Self {
             stream_stop_tx: StdMutex::new(None),
             stream_thread: StdMutex::new(None),
-            stream_emit_flag: StdMutex::new(None),
             active_device: StdMutex::new(None),
-            gain_linear: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+            last_open_error: StdMutex::new(None),
             events,
             beat_sampler,
             watcher_cancel_tx: StdMutex::new(None),
@@ -170,27 +178,26 @@ impl AudioInputState {
         log::info!("Audio input device watcher loop exited");
     }
 
-    /// Brings the capture stream in line with the project's selected device and
-    /// gain. Returns without touching the stream when the project can't be
-    /// read, leaving whatever is running in place for the next tick to retry.
+    /// Brings the capture stream in line with the project's selected device.
+    /// Returns without touching the stream when the project can't be read,
+    /// leaving whatever is running in place for the next tick to retry.
     fn reconcile_active_device(state: &AudioInputState, current_names: &[String]) {
-        let settings =
-            project::with_project(|p| Ok((p.selected_audio_input.clone(), p.audio_input_gain_db)));
-
-        let (desired_device, gain_db) = match settings {
-            Ok(settings) => settings,
+        let desired_device = match project::with_project(|p| Ok(p.selected_audio_input.clone())) {
+            Ok(device_name) => device_name,
             Err(e) => {
-                log::error!("Failed to read audio settings from project: {e}");
+                log::error!("Failed to read the selected audio input from project: {e}");
                 return;
             }
         };
 
-        // Update the gain atomic so the audio callback picks it up without
-        // taking a lock on the realtime thread.
-        let gain_linear = 10.0f32.powf(gain_db / 20.0);
-        state
-            .gain_linear
-            .store(gain_linear.to_bits(), Ordering::Relaxed);
+        let stream_died = lock_or_recover(&state.stream_thread, "Stream thread")
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished);
+        if stream_died {
+            stop_stream(state);
+            end_audio_beat(state);
+            *lock_or_recover(&state.active_device, "Active device") = None;
+        }
 
         let current_active = lock_or_recover(&state.active_device, "Active device").clone();
 
@@ -222,10 +229,18 @@ impl AudioInputState {
                         Ok(()) => {
                             *lock_or_recover(&state.active_device, "Active device") =
                                 Some(device_name.clone());
+                            *lock_or_recover(&state.last_open_error, "Last open error") = None;
                             log::info!("Audio input connected to device: {device_name}");
                         }
                         Err(e) => {
-                            log::error!("Failed to connect to audio device '{device_name}': {e}");
+                            let mut last_error =
+                                lock_or_recover(&state.last_open_error, "Last open error");
+                            if last_error.as_ref() != Some(&e) {
+                                log::error!(
+                                    "Failed to connect to audio device '{device_name}': {e}"
+                                );
+                                *last_error = Some(e);
+                            }
                             end_audio_beat(state);
                             *lock_or_recover(&state.active_device, "Active device") = None;
                         }
@@ -258,22 +273,11 @@ pub fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, String> {
     Ok(result)
 }
 
-/// Mark the beat sampler as audio-inactive and notify the frontend.
-/// Called whenever the audio stream stops so manual tap tempo becomes
-/// available again.
+/// Notifies the frontend that the beat no longer follows live audio.
 fn end_audio_beat(state: &AudioInputState) {
-    if let Ok(mut sampler) = state.beat_sampler.lock() {
-        sampler.set_audio_active(false);
-    }
     state.events.audio_beat_active(false);
 }
 
-/// Stop the current stream thread by:
-/// 1. Immediately setting the emit flag to false so no in-flight `CoreAudio`
-///    callbacks can emit stale events after the switch.
-/// 2. Sending a stop signal to unblock the thread.
-/// 3. Joining the thread, ensuring the cpal stream is fully dropped before
-///    we return.
 impl AudioInputState {
     /// Stops capture and releases the device, joining the stream thread.
     pub fn stop_capture(&self) {
@@ -281,85 +285,214 @@ impl AudioInputState {
     }
 }
 
+/// Joins the stream thread, so the device is released and nothing more is
+/// published by the time this returns.
 fn stop_stream(state: &AudioInputState) {
-    // Gate the callback before touching the thread so that any `CoreAudio`
-    // callback already in-flight returns without emitting.
-    if let Some(flag) = lock_or_recover(&state.stream_emit_flag, "Stream emit flag")
-        .take()
-    {
-        flag.store(false, Ordering::SeqCst);
-    }
-
-    if let Some(tx) = lock_or_recover(&state.stream_stop_tx, "Stream stop tx")
-        .take()
-    {
+    if let Some(tx) = lock_or_recover(&state.stream_stop_tx, "Stream stop tx").take() {
         let _ = tx.send(());
     }
-    let handle = lock_or_recover(&state.stream_thread, "Stream thread")
-        .take();
+    let handle = lock_or_recover(&state.stream_thread, "Stream thread").take();
     if let Some(handle) = handle {
         let _ = handle.join();
     }
 }
 
-/// Start streaming from the named audio device on a dedicated thread.
+/// Starts streaming from the named audio device on a dedicated thread, returning
+/// once the device has opened.
 fn start_stream(state: &AudioInputState, device_name: &str) -> Result<(), String> {
     stop_stream(state);
 
+    let (stop_tx, stop_rx) = channel::<()>();
+    let (opened_tx, opened_rx) = channel::<Result<(), String>>();
     let events = Arc::clone(&state.events);
-
-    // Activate audio beat mode: manual tap commands will be ignored until the
-    // stream stops and end_audio_beat() is called.
     let beat_sampler = Arc::clone(&state.beat_sampler);
-    if let Ok(mut sampler) = beat_sampler.lock() {
-        sampler.set_audio_active(true);
-    }
-    events.audio_beat_active(true);
-
-    // Create a fresh emit gate for this stream. The callback holds a clone and
-    // checks it before emitting; stop_stream() sets it to false.
-    let emit_flag = Arc::new(AtomicBool::new(true));
-    *lock_or_recover(&state.stream_emit_flag, "Stream emit flag") = Some(Arc::clone(&emit_flag));
-
-    let gain_linear = Arc::clone(&state.gain_linear);
-    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
     let device_name_owned = device_name.to_string();
 
-    // Spawn a dedicated thread that owns the cpal Stream (which is !Send).
-    // The stream lives on this thread until we send a stop signal.
+    // cpal streams are !Send, so the thread that opens one also has to own it.
     let handle = std::thread::Builder::new()
         .name("audio-input-stream".into())
         .spawn(move || {
-            if let Err(e) = run_stream_thread(
-                &device_name_owned,
-                events,
-                &stop_rx,
-                beat_sampler,
-                emit_flag,
-                gain_linear,
-            ) {
-                log::error!("Audio input stream thread error: {e}");
+            let (capture, _stream) = match open_stream(&device_name_owned) {
+                Ok(opened) => opened,
+                Err(e) => {
+                    let _ = opened_tx.send(Err(e));
+                    return;
+                }
+            };
+            let _ = opened_tx.send(Ok(()));
+
+            // Anything the user set before now wasn't about this audio.
+            lock_or_recover(&beat_sampler, "Beat sampler").take_input();
+
+            if let Err(e) =
+                analyze_until_stopped(&capture, events.as_ref(), &beat_sampler, &stop_rx)
+            {
+                log::error!("Audio input '{device_name_owned}' stopped: {e}");
             }
+
+            // Otherwise audio-reactive tiles would stay stuck at their last level.
+            let silence = AudioAnalysis::default();
+            events.audio_analysis(&silence);
+            update_audio_analysis(silence);
         })
         .map_err(|e| format!("Failed to spawn audio stream thread: {e}"))?;
 
     *lock_or_recover(&state.stream_thread, "Stream thread") = Some(handle);
     *lock_or_recover(&state.stream_stop_tx, "Stream stop tx") = Some(stop_tx);
 
+    let opened = opened_rx
+        .recv()
+        .unwrap_or_else(|_| Err("Audio stream thread exited while opening".into()));
+    if let Err(e) = opened {
+        stop_stream(state);
+        return Err(e);
+    }
+
+    state.events.audio_beat_active(true);
+
     Ok(())
 }
 
-/// Runs on a dedicated thread. Creates the cpal stream and blocks until stop signal.
-fn run_stream_thread(
-    device_name: &str,
-    events: Arc<dyn EventSink>,
-    stop_rx: &std::sync::mpsc::Receiver<()>,
-    beat_sampler: SharedBeatSampler,
-    emit_flag: Arc<AtomicBool>,
-    gain_linear: Arc<AtomicU32>,
+/// Carries samples from the realtime audio callback to the analysis thread
+/// without locking or allocating.
+struct Capture {
+    sample_rate: u32,
+    /// Ring of f32 bits. Indexed by `written` and `read`, which only ever grow.
+    samples: Box<[AtomicU32]>,
+    written: AtomicUsize,
+    read: AtomicUsize,
+    /// When sample 0 was captured, in ms since the Unix epoch, as f64 bits.
+    /// Refreshed by every callback.
+    start_ms: AtomicU64,
+    failed: AtomicBool,
+}
+
+impl Capture {
+    fn new(sample_rate: u32) -> Self {
+        Self {
+            sample_rate,
+            samples: (0..sample_rate as usize * QUEUE_SECONDS)
+                .map(|_| AtomicU32::new(0))
+                .collect(),
+            written: AtomicUsize::new(0),
+            read: AtomicUsize::new(0),
+            start_ms: AtomicU64::new(0),
+            failed: AtomicBool::new(false),
+        }
+    }
+
+    /// Queues samples, the first of which was captured at `captured_ms`. Drops
+    /// whatever doesn't fit.
+    #[allow(clippy::cast_precision_loss)]
+    fn write(&self, samples: impl Iterator<Item = f32>, captured_ms: f64) {
+        let start = self.written.load(Ordering::Relaxed);
+        let free = self.samples.len() - (start - self.read.load(Ordering::Acquire));
+
+        let mut end = start;
+        for sample in samples.take(free) {
+            self.samples[end % self.samples.len()].store(sample.to_bits(), Ordering::Relaxed);
+            end += 1;
+        }
+
+        let start_ms = captured_ms - start as f64 * 1000.0 / f64::from(self.sample_rate);
+        self.start_ms.store(start_ms.to_bits(), Ordering::Relaxed);
+        self.written.store(end, Ordering::Release);
+    }
+
+    fn read(&self) -> impl Iterator<Item = f32> {
+        let end = self.written.load(Ordering::Acquire);
+        (self.read.load(Ordering::Relaxed)..end).map(|i| {
+            let sample = self.samples[i % self.samples.len()].load(Ordering::Relaxed);
+            self.read.store(i + 1, Ordering::Release);
+            f32::from_bits(sample)
+        })
+    }
+}
+
+/// Publishes levels and beats until told to stop, or until the stream fails.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+fn analyze_until_stopped(
+    capture: &Capture,
+    events: &dyn EventSink,
+    beat_sampler: &SharedBeatSampler,
+    stop_rx: &Receiver<()>,
 ) -> Result<(), String> {
-    let host = get_audio_host();
-    let device = host
+    let mut analyzer = AudioAnalyzer::new(capture.sample_rate);
+    let mut tracker = BeatTracker::new();
+    let mut stream_start_ms: Option<f64> = None;
+    let mut last_audio = Instant::now();
+    let mut ui_update = AudioAnalysis::default();
+    let mut frames_until_ui_update = FRAMES_PER_UI_UPDATE;
+
+    loop {
+        match stop_rx.recv_timeout(POLL_INTERVAL) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+        if capture.failed.load(Ordering::Relaxed) {
+            return Err("the device is no longer available".into());
+        }
+        if last_audio.elapsed() > STALL_TIMEOUT {
+            return Err("the device stopped delivering audio".into());
+        }
+
+        if let Some(start_ms) = stream_start_ms
+            && let Some(input) = lock_or_recover(beat_sampler, "Beat sampler").take_input()
+        {
+            let frame_at = |t: u64| (t as f64 - start_ms) / FRAME_MS;
+            match input {
+                UserBeatInput::Beat(beat) => tracker.set_beat(BeatGrid {
+                    period: beat.length_ms / FRAME_MS,
+                    anchor: frame_at(beat.offset_ms),
+                }),
+                UserBeatInput::FirstBeat { t } => tracker.set_first_beat(frame_at(t)),
+                UserBeatInput::Tempo { length_ms } => tracker.set_tempo(length_ms / FRAME_MS),
+            }
+        }
+
+        for sample in capture.read() {
+            let Some(frame) = analyzer.push_sample(sample) else {
+                continue;
+            };
+            last_audio = Instant::now();
+
+            let measured_start_ms = f64::from_bits(capture.start_ms.load(Ordering::Relaxed));
+            let start_ms = stream_start_ms.map_or(measured_start_ms, |previous| {
+                previous + (measured_start_ms - previous) * CLOCK_SMOOTHING
+            });
+            stream_start_ms = Some(start_ms);
+
+            if let Some(beat) = tracker.push(frame.onset_strength) {
+                let offset_ms = (start_ms + beat.anchor * FRAME_MS).round() as u64;
+                beat::apply_audio_beat(events, beat.period * FRAME_MS, offset_ms, now_ms());
+            }
+
+            let analysis = frame.analysis;
+            ui_update = AudioAnalysis {
+                beat: ui_update.beat || analysis.beat,
+                beat_bass: ui_update.beat_bass || analysis.beat_bass,
+                beat_mid: ui_update.beat_mid || analysis.beat_mid,
+                beat_treble: ui_update.beat_treble || analysis.beat_treble,
+                ..analysis.clone()
+            };
+            update_audio_analysis(analysis);
+
+            frames_until_ui_update -= 1;
+            if frames_until_ui_update == 0 {
+                events.audio_analysis(&ui_update);
+                ui_update = AudioAnalysis::default();
+                frames_until_ui_update = FRAMES_PER_UI_UPDATE;
+            }
+        }
+    }
+}
+
+fn open_stream(device_name: &str) -> Result<(Arc<Capture>, cpal::Stream), String> {
+    let device = get_audio_host()
         .input_devices()
         .map_err(|e| e.to_string())?
         .find(|d| {
@@ -371,29 +504,19 @@ fn run_stream_thread(
     let config = device
         .default_input_config()
         .map_err(|e| format!("Failed to get default input config: {e}"))?;
-
-    let sample_rate = config.sample_rate();
-    let channels = config.channels() as usize;
     let sample_format = config.sample_format();
-
     log::info!(
-        "Audio device '{device_name}': format={sample_format:?}, rate={sample_rate}Hz, channels={channels}"
+        "Audio device '{device_name}': format={sample_format:?}, rate={}Hz, channels={}",
+        config.sample_rate(),
+        config.channels()
     );
 
-    let config_stream = config.into();
+    let capture = Arc::new(Capture::new(config.sample_rate()));
+    let config = config.into();
 
     macro_rules! build_stream {
         ($t:ty) => {
-            build_input_stream::<$t>(
-                &device,
-                &config_stream,
-                events,
-                sample_rate,
-                channels,
-                beat_sampler,
-                emit_flag,
-                gain_linear,
-            )?
+            build_input_stream::<$t>(&device, &config, &capture)?
         };
     }
 
@@ -415,85 +538,89 @@ fn run_stream_thread(
         .play()
         .map_err(|e| format!("Failed to start audio stream: {e}"))?;
 
-    // Block until stop signal. When the sender is dropped or sends, we exit,
-    // which drops the stream and stops capture.
-    let _ = stop_rx.recv();
-
-    Ok(())
+    Ok((capture, stream))
 }
 
 fn build_input_stream<T: cpal::SizedSample + Send + 'static>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    events: Arc<dyn EventSink>,
-    sample_rate: u32,
-    channels: usize,
-    beat_sampler: SharedBeatSampler,
-    emit_flag: Arc<AtomicBool>,
-    gain_linear: Arc<AtomicU32>,
+    capture: &Arc<Capture>,
 ) -> Result<cpal::Stream, String>
 where
     f32: cpal::FromSample<T>,
 {
-    // 2048 gives ~21.5 Hz bin resolution at 44.1 kHz / ~23.4 Hz at 48 kHz,
-    // ensuring every logarithmic band (down to ~40 Hz) contains at least one
-    // bin. 1024 was too coarse — at 48 kHz it left a gap around 60–87 Hz that
-    // missed band 1 entirely. Latency cost: ~43ms per frame vs ~21ms.
-    const FFT_SIZE: usize = 2048;
+    let channels = usize::from(config.channels);
+    let sample_rate = f64::from(config.sample_rate);
+    let callback_capture = Arc::clone(capture);
+    let error_capture = Arc::clone(capture);
 
-    let analyzer = Arc::new(StdMutex::new(FftAnalyzer::new(FFT_SIZE, sample_rate)));
-
-    let stream = device
+    device
         .build_input_stream(
             config,
-            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-            move |data: &[T], _: &cpal::InputCallbackInfo| {
-                // Drop the callback immediately if this stream has been deactivated.
-                // This prevents stale events from reaching the frontend after a
-                // device switch, even if CoreAudio delivers a final callback after
-                // AudioOutputUnitStop returns.
-                if !emit_flag.load(Ordering::SeqCst) {
-                    return;
-                }
-
-                let Ok(mut analyzer) = analyzer.lock() else {
-                    return;
-                };
-
-                // Read gain once per callback buffer to avoid repeated atomic loads.
-                let gain = f32::from_bits(gain_linear.load(Ordering::Relaxed));
+            #[allow(clippy::cast_precision_loss)]
+            move |data: &[T], info: &cpal::InputCallbackInfo| {
+                // Not every driver reports a capture time, but the buffer can't
+                // have been filled faster than realtime.
+                let buffer_ms = (data.len() / channels) as f64 * 1000.0 / sample_rate;
+                let timestamp = info.timestamp();
+                let reported_delay_ms = timestamp
+                    .callback
+                    .duration_since(&timestamp.capture)
+                    .map_or(0.0, |delay| delay.as_secs_f64() * 1000.0);
+                let delay_ms = reported_delay_ms.clamp(buffer_ms, buffer_ms + 500.0);
 
                 // USB microphones are mono sources presented by the OS as stereo.
                 // Averaging the two channels causes phase cancellation when the
                 // driver duplicates the capsule signal with inverted polarity on
                 // the second channel, so we use channel 0 only.
-                for frame in data.chunks(channels) {
-                    let mono: f32 = frame.first().map_or(0.0, |&s| f32::from_sample(s)) * gain;
-
-                    if let Some(analysis) = analyzer.push_sample(mono) {
-                        // Bass beat detected: feed timestamp into the BPM tracker,
-                        // mirroring the manual tap-tempo path so the render engine
-                        // stays beat-synchronised to the incoming audio.
-                        if analysis.beat_bass
-                            && let Ok(t) = SystemTime::now()
-                                .duration_since(UNIX_EPOCH)
-                                .map(|d| d.as_millis() as u64)
-                            && let Ok(mut sampler) = beat_sampler.lock()
-                        {
-                            crate::beat::add_sample(&mut sampler, events.as_ref(), t);
-                        }
-
-                        events.audio_analysis(&analysis);
-                        dmx_engine::audio::update_audio_analysis(analysis);
-                    }
-                }
+                let mono = data.chunks_exact(channels).map(|f| f32::from_sample(f[0]));
+                callback_capture.write(mono, now_ms() as f64 - delay_ms);
             },
-            |err| {
+            move |err| {
                 log::error!("Audio input stream error: {err}");
+                if matches!(
+                    err,
+                    cpal::StreamError::DeviceNotAvailable | cpal::StreamError::StreamInvalidated
+                ) {
+                    error_capture.failed.store(true, Ordering::Relaxed);
+                }
             },
             None,
         )
-        .map_err(|e| format!("Failed to build input stream: {e}"))?;
+        .map_err(|e| format!("Failed to build input stream: {e}"))
+}
 
-    Ok(stream)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_survive_the_ring_wrapping() {
+        let capture = Capture::new(4);
+        for block in 0..5_u8 {
+            let sent: Vec<f32> = (0..6).map(|i| f32::from(block * 6 + i)).collect();
+            capture.write(sent.iter().copied(), 0.0);
+            assert_eq!(capture.read().collect::<Vec<_>>(), sent);
+        }
+    }
+
+    #[test]
+    fn a_full_queue_drops_new_samples_and_recovers() {
+        let capture = Capture::new(4);
+        capture.write((0..20_u8).map(f32::from), 0.0);
+        assert_eq!(capture.read().last(), Some(7.0));
+
+        capture.write([42.0].into_iter(), 0.0);
+        assert_eq!(capture.read().collect::<Vec<_>>(), [42.0]);
+    }
+
+    #[test]
+    fn capture_times_are_traced_back_to_the_first_sample() {
+        let capture = Capture::new(1000);
+        capture.write([0.0; 500].into_iter(), 10_000.0);
+        capture.write([0.0; 500].into_iter(), 10_503.0);
+
+        let start_ms = f64::from_bits(capture.start_ms.load(Ordering::Relaxed));
+        assert!((start_ms - 10_003.0).abs() < 1e-6);
+    }
 }

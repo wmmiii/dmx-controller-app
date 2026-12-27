@@ -1,10 +1,7 @@
-import { create } from '@bufbuild/protobuf';
-import { BeatMetadataSchema } from '@dmx-controller/proto/beat_pb';
 import {
   JSX,
   PropsWithChildren,
   createContext,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -12,19 +9,17 @@ import {
 
 import {
   addBeatSample,
+  setBpm,
   subscribeToBeatSamplingState,
-} from '../system_interfaces/midi';
-
-import { ProjectContext } from './ProjectContext';
+} from '../system_interfaces/beat';
 
 export const BeatContext = createContext({
-  setBeat: (_duration: number, _start?: bigint) => {},
+  setBpm: (_bpm: number) => {},
   addBeatSample: () => {},
   sampling: false,
 });
 
 export function BeatProvider({ children }: PropsWithChildren): JSX.Element {
-  const { project, save } = useContext(ProjectContext);
   const [sampling, setSampling] = useState(false);
   const samplingHandle = useRef<number | undefined>(undefined);
 
@@ -44,13 +39,7 @@ export function BeatProvider({ children }: PropsWithChildren): JSX.Element {
   return (
     <BeatContext.Provider
       value={{
-        setBeat: (length, start) => {
-          project.liveBeat = create(BeatMetadataSchema, {
-            lengthMs: length,
-            offsetMs: start || project.liveBeat?.offsetMs || 0n,
-          });
-          save('Manually set beat');
-        },
+        setBpm,
         addBeatSample,
         sampling,
       }}

@@ -12,11 +12,11 @@
   justify-content: center;
   padding: var(--space-1);
   color: var(--col-bg);
-  background-color: var(--col-accent);
+  background-color: var(--col-text-dim);
   border-radius: 25%;
 
   &.sampling {
-    background: var(--col-interactive-hover);
+    background: var(--col-accent);
     animation: gradient 1s ease infinite;
   }
 }

@@ -9,7 +9,7 @@ use crate::proto::{BeatMetadata, Project, Track};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Maximum number of beat timestamps to retain in the rolling window.
-pub const MAX_BEAT_SAMPLES: usize = 8;
+pub const MAX_BEAT_SAMPLES: usize = 32;
 
 /// Minimum samples required before acting on detected beats.
 pub const MIN_BEAT_SAMPLES: usize = 4;
@@ -39,6 +39,10 @@ const OUTLIER_THRESHOLD: f64 = 0.2;
 /// Number of consecutive phase-rejected samples before resetting the sampler.
 /// This allows the tempo to change when a new consistent beat pattern emerges.
 const PHASE_REJECT_LIMIT: u32 = 4;
+
+/// Changing a beat count by a multiple of this keeps repeating effects in place.
+/// Divisible by every length up to 16 beats, and by 32, 64 and 128.
+const BEAT_CYCLE: f64 = 5_765_760.0;
 
 /// Minimum allowed BPM for beat detection. Intervals longer than this are rejected.
 const MIN_BPM: f64 = 80.0;
@@ -87,27 +91,32 @@ pub fn track_time_at_beat(track: &Track, beat: f64) -> Result<f64, String> {
     Ok(beat_offset_ms + beat.max(0.0) * beat_length_ms)
 }
 
+/// The user's latest change to the beat, for live audio to build on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UserBeatInput {
+    Beat(BeatMetadata),
+    FirstBeat { t: u64 },
+    Tempo { length_ms: f64 },
+}
+
 /// Manages a rolling window of beat timestamps for tempo detection.
 ///
-/// This struct contains only the pure sampling logic (timestamps + beat count).
+/// This struct contains only the pure sampling logic.
 /// Platform-specific concerns such as async cancellation tokens should be
 /// composed alongside it by the caller.
 ///
-/// A single `BeatSampler` can be fed from either user taps (tap-tempo) or an
-/// automatic beat detection library — the two sources are mutually exclusive
-/// at any given time.  If there is a large gap between the incoming sample
-/// and the most recent stored sample the history is discarded automatically,
-/// which handles both a user pausing taps and a detection library dropping
-/// beats.
+/// Fed by user taps. If there is a large gap between the incoming sample and
+/// the most recent stored sample the history is discarded automatically, which
+/// handles a user pausing taps.
 pub struct BeatSampler {
     samples: Vec<u64>,
     /// Counts beats across the whole sampling session (not limited to the
-    /// rolling window) so that the initial offset can be back-projected.
+    /// rolling window) so that the first one can be back-projected.
     beat_count: u32,
     /// Counts consecutive samples rejected by phase-locking. When this exceeds
     /// [`PHASE_REJECT_LIMIT`], the sampler resets to allow tempo changes.
     consecutive_rejects: u32,
-    audio_active: bool,
+    input: Option<UserBeatInput>,
 }
 
 impl BeatSampler {
@@ -117,19 +126,16 @@ impl BeatSampler {
             samples: Vec::new(),
             beat_count: 0,
             consecutive_rejects: 0,
-            audio_active: false,
+            input: None,
         }
     }
 
-    pub fn set_audio_active(&mut self, active: bool) {
-        self.audio_active = active;
+    pub fn set_input(&mut self, input: UserBeatInput) {
+        self.input = Some(input);
     }
 
-    /// Taps are refused while automatic detection owns the sampler, so the two
-    /// sources cannot interleave into one tempo estimate.
-    #[must_use]
-    pub fn accepts_taps(&self) -> bool {
-        !self.audio_active
+    pub fn take_input(&mut self) -> Option<UserBeatInput> {
+        self.input.take()
     }
 
     /// Records a new beat timestamp and advances the rolling window.
@@ -199,46 +205,24 @@ impl BeatSampler {
         phase_error <= PHASE_TOLERANCE / 2.0
     }
 
-    /// Called when the user explicitly identifies a beat boundary ("first
-    /// beat").  Adjusts `beat_count` so the offset calculation in
-    /// [`BeatSampler::get_beat`] aligns to this moment.
+    /// Returns a beat aligned to the last sample but counted from the first, or `None`
+    /// if there are too few samples to know its tempo.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         clippy::cast_precision_loss
     )]
-    pub fn set_first_beat(&mut self, t: u64) -> Option<BeatMetadata> {
-        if self.samples.is_empty() {
+    fn get_beat(&self) -> Option<BeatMetadata> {
+        if self.samples.len() < MIN_BEAT_SAMPLES {
             return None;
         }
-
-        let last = self.samples[self.samples.len() - 1];
-        let beat_length = self.beat_duration().unwrap_or(500.0);
-        let beats_elapsed = ((last as f64 - t as f64) / beat_length).round() as u32;
-        self.beat_count = beats_elapsed + 1;
-        self.get_beat()
-    }
-
-    /// Returns `BeatMetadata` if enough data was collected, or `None` otherwise.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss
-    )]
-    fn get_beat(&mut self) -> Option<BeatMetadata> {
-        if self.samples.len() < MIN_BEAT_SAMPLES {
-            None
-        } else if let Some(length_ms) = self.beat_duration() {
-            let last_sample = self.samples[self.samples.len() - 1];
-            let first_beat = last_sample as f64 - (f64::from(self.beat_count) - 1.0) * length_ms;
-            let offset_ms = first_beat.round().max(0.0) as u64;
-            Some(BeatMetadata {
-                length_ms,
-                offset_ms,
-            })
-        } else {
-            None
-        }
+        let length_ms = self.beat_duration()?;
+        let last_sample = *self.samples.last()? as f64;
+        let first_beat = last_sample - (f64::from(self.beat_count) - 1.0) * length_ms;
+        Some(BeatMetadata {
+            length_ms,
+            offset_ms: first_beat.round().max(0.0) as u64,
+        })
     }
 
     /// Returns the current beat duration estimate, or `None` if not enough
@@ -478,31 +462,43 @@ pub fn transition_beat(
         return Ok(());
     };
 
-    let mut mut_next_beat = *next_beat;
-
+    let mut offset_ms = next_beat.offset_ms as f64;
     if prev_beat.length_ms > 0.0 && next_beat.length_ms > 0.0 {
         let prev_beat_t = prev_beat.beat_t(t)?;
         let next_beat_t = next_beat.beat_t(t)?;
         let n = (prev_beat_t - next_beat_t).round();
-        let new_offset = next_beat.offset_ms as f64 - n * next_beat.length_ms;
-        mut_next_beat.offset_ms = new_offset.round().max(0.0) as u64;
+        offset_ms -= n * next_beat.length_ms;
     }
 
     let duration_ms = next_beat.length_ms;
 
     project.prev_live_beat = Some(prev_beat);
-    project.live_beat = Some(mut_next_beat);
+    set_live_beat(project, next_beat.length_ms, offset_ms);
     project.beat_transition_duration_ms = duration_ms as u64;
     project.beat_transition_start_ms = t;
 
     Ok(())
 }
-#[allow(clippy::cast_possible_truncation)]
-pub fn set_first_beat(project: &mut Project) -> Result<(), String> {
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_millis() as u64;
+
+/// Sets the live beat, dropping whole cycles from its count if it would otherwise
+/// start before 1970, which `offset_ms` can't represent.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn set_live_beat(project: &mut Project, length_ms: f64, mut offset_ms: f64) {
+    if offset_ms < 0.0 {
+        let dropped_beats = (-offset_ms / (BEAT_CYCLE * length_ms)).ceil() * BEAT_CYCLE;
+        offset_ms += dropped_beats * length_ms;
+        // Transitions interpolate between the two beats, so their counts have to match.
+        if let Some(prev_beat) = project.prev_live_beat.as_mut() {
+            prev_beat.offset_ms += (dropped_beats * prev_beat.length_ms).round() as u64;
+        }
+    }
+    project.live_beat = Some(BeatMetadata {
+        length_ms,
+        offset_ms: offset_ms.round() as u64,
+    });
+}
+
+pub fn set_first_beat(project: &mut Project, t: u64) -> Result<(), String> {
     let (Some(live_beat), Some(prev_beat)) =
         (project.live_beat.as_mut(), project.prev_live_beat.as_mut())
     else {
@@ -517,34 +513,21 @@ pub fn set_first_beat(project: &mut Project) -> Result<(), String> {
     Ok(())
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss
-)]
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 pub fn set_bpm(project: &mut Project, bpm: u16) -> Result<(), String> {
     let t = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis() as u64;
-    let Some(live_beat) = project.live_beat.as_mut() else {
+    let Some(live_beat) = project.live_beat else {
         return Err("Beat not set on project!".to_string());
     };
-    let beat_t = live_beat.beat_t(t)?;
-    let length = 60_000.0 / f64::from(bpm);
-
-    // Calculate new offset, checking for underflow
-    let offset_delta = length * beat_t;
-    let new_offset = (t as f64 - offset_delta).round();
-
-    if new_offset < 0.0 {
-        return Err(format!(
-            "Cannot set BPM: would result in negative offset (current time: {t}, offset delta: {offset_delta:.2})"
-        ));
+    if bpm == 0 {
+        return Err("BPM must be greater than zero!".to_string());
     }
-
-    live_beat.offset_ms = new_offset as u64;
-    live_beat.length_ms = length;
+    let length_ms = 60_000.0 / f64::from(bpm);
+    let offset_ms = t as f64 - length_ms * live_beat.beat_t(t)?;
+    set_live_beat(project, length_ms, offset_ms);
 
     Ok(())
 }
@@ -725,20 +708,101 @@ mod tests {
         );
     }
 
-    #[test]
-    fn set_first_beat_beat_should_set_offset_ms() {
-        let mut sampler = BeatSampler::new();
-        let mut t = 0;
-        for _ in 0..16 {
-            sampler.add_sample(t);
-            t += 500;
+    fn project_counting_from_1970() -> Project {
+        Project {
+            live_beat: Some(BeatMetadata {
+                length_ms: 500.0,
+                offset_ms: 0,
+            }),
+            ..Default::default()
         }
-        let first_beat: Option<_> = sampler.add_sample(t);
-        assert_eq!(first_beat.map(|b| b.offset_ms), Some(0));
-        assert_eq!(first_beat.map(|b| b.length_ms), Some(500.0));
-        let second_beat = sampler.set_first_beat(2000);
-        assert_eq!(second_beat.map(|b| b.offset_ms), Some(2000));
-        assert_eq!(second_beat.map(|b| b.length_ms), Some(500.0));
+    }
+
+    fn effective_beat_t(project: &Project, t: u64) -> f64 {
+        effective_beat_metadata(project, t)
+            .unwrap()
+            .beat_t(t)
+            .unwrap()
+    }
+
+    /// How far a count has moved, up to half a cycle either way.
+    fn beats_between(from: f64, to: f64) -> f64 {
+        (to - from + BEAT_CYCLE / 2.0).rem_euclid(BEAT_CYCLE) - BEAT_CYCLE / 2.0
+    }
+
+    #[test]
+    fn repeating_effects_fit_the_beat_cycle() {
+        for beats in (1..=16).chain([32, 64, 128]) {
+            assert_eq!(BEAT_CYCLE % f64::from(beats), 0.0, "{beats}");
+        }
+    }
+
+    #[test]
+    fn slowing_a_count_from_1970_keeps_its_place_in_the_cycle() {
+        let mut project = project_counting_from_1970();
+        let now_ms = || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64
+        };
+
+        let t = now_ms();
+        let before = effective_beat_t(&project, t);
+        set_bpm(&mut project, 80).unwrap();
+        let elapsed_beats = (now_ms() - t) as f64 / 500.0;
+
+        assert!((project.live_beat.unwrap().length_ms - 750.0).abs() < 1e-9);
+        let moved = beats_between(before, effective_beat_t(&project, t));
+        assert!(moved.abs() < 0.01 + elapsed_beats, "{moved}");
+    }
+
+    #[test]
+    fn slower_taps_on_a_count_from_1970_glide_onto_the_last_tap() {
+        let t = 1_798_400_000_123;
+        for bpm in [80.0, 100.0, 110.0, 119.0, 121.0, 140.0] {
+            let mut project = project_counting_from_1970();
+            let mut previous = effective_beat_t(&project, t);
+            let tapped = BeatMetadata {
+                length_ms: 60_000.0 / bpm,
+                offset_ms: t,
+            };
+            transition_beat(&mut project, &tapped, t).unwrap();
+
+            let on_tap = project.live_beat.unwrap().beat_t(t).unwrap();
+            assert!((on_tap - on_tap.round()).abs() < 0.002, "{bpm}: {on_tap}");
+
+            for elapsed in (0..1000).step_by(10) {
+                let beat_t = effective_beat_t(&project, t + elapsed);
+                let moved = beats_between(previous, beat_t);
+                assert!((-0.01..0.05).contains(&moved), "{bpm}, {elapsed}: {moved}");
+                previous = beat_t;
+            }
+        }
+    }
+
+    #[test]
+    fn taps_align_the_beat_without_moving_the_first_one() {
+        let mut sampler = BeatSampler::new();
+        let taps = [
+            101_000, 101_510, 101_990, 102_505, 103_020, 103_500, 104_015, 104_490, 105_010,
+            105_530,
+        ];
+        let beat = taps.map(|t| sampler.add_sample(t))[9].unwrap();
+        assert!((beat.beat_t(105_530).unwrap() - 9.0).abs() < 0.002);
+        assert!(beat.beat_t(101_000).unwrap().abs() < 0.1);
+
+        // A project that already has a first beat keeps it.
+        let mut project = Project {
+            live_beat: Some(BeatMetadata {
+                length_ms: 500.0,
+                offset_ms: 95_500,
+            }),
+            ..Default::default()
+        };
+        transition_beat(&mut project, &beat, 105_530).unwrap();
+        let beat_t = project.live_beat.unwrap().beat_t(105_530).unwrap();
+        assert!((beat_t - 20.0).abs() < 0.002, "{beat_t}");
     }
 
     #[test]
