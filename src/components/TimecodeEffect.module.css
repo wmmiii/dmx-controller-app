@@ -26,6 +26,9 @@
       width: fit-content;
       height: 100%;
       margin: calc(var(--space-1) - 2px);
+      font-size: var(--dim-text-size-sm);
+      opacity: 0.8;
+      filter: drop-shadow(0 0 4px var(--col-bg));
     }
   }
 
@@ -80,13 +83,6 @@
   flex-direction: row;
   gap: var(--space-1);
   align-items: center;
-}
-
-.icon {
-  display: flex;
-  padding: var(--space-0-5);
-  background-color: var(--col-bg-higher);
-  border-radius: 999px;
 }
 
 .drag-start {

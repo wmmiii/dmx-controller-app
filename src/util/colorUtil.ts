@@ -4,7 +4,9 @@ import {
   type ColorPalette,
   ColorPaletteSchema,
   ColorSchema,
+  PaletteColor,
 } from '@dmx-controller/proto/color_pb';
+import { FixtureState } from '@dmx-controller/proto/effect_pb';
 import ColorConverter from 'cie-rgb-color-converter';
 
 export const DEFAULT_COLOR_PALETTE = create(ColorPaletteSchema, {
@@ -78,4 +80,33 @@ export function cieToColor(x: number, y: number, bri: number) {
     green: color.g / 255,
     blue: color.b / 255,
   }) as Color;
+}
+
+export function complexColorToHex(
+  complexColor: FixtureState['lightColor'],
+  palette: ColorPalette,
+) {
+  let color: Color | null = null;
+
+  if (complexColor.case === 'color') {
+    color = complexColor.value;
+  } else if (complexColor.case === 'paletteColor') {
+    if (complexColor.value === PaletteColor.PALETTE_PRIMARY) {
+      color = palette.primary?.color || null;
+    } else if (complexColor.value === PaletteColor.PALETTE_SECONDARY) {
+      color = palette.secondary?.color || null;
+    } else if (complexColor.value === PaletteColor.PALETTE_TERTIARY) {
+      color = palette.tertiary?.color || null;
+    } else if (complexColor.value === PaletteColor.PALETTE_WHITE) {
+      color = create(ColorSchema, { red: 0, green: 0, blue: 0, white: 1 });
+    } else if (complexColor.value === PaletteColor.PALETTE_BLACK) {
+      color = create(ColorSchema, { red: 0, green: 0, blue: 0, white: 0 });
+    }
+  }
+
+  if (color == null) {
+    return null;
+  }
+
+  return rgbwToHex(color.red, color.green, color.blue, color.white || 0);
 }

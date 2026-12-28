@@ -11,7 +11,7 @@
   --col-bg-active: color-mix(in srgb, var(--col-accent), black 36%);
   --col-bg-active-lower: color-mix(in srgb, var(--col-accent), black 50%);
   --col-bg-tile: var(--col-bg-higher);
-  --col-bg-tile-hover: color-mix(in srgb, var(--col-bg-tile), #fff 20%);
+  --col-bg-tile-hover: color-mix(in srgb, var(--col-bg-tile), #fff 10%);
   --col-bg-gage: #000;
   --col-bg-triangle: color-mix(in srgb, var(--col-bg-higher), #fff 40%);
   --col-bg-triangle-hover: color-mix(in srgb, var(--col-bg-triangle), #fff 20%);

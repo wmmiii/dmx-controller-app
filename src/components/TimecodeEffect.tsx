@@ -29,7 +29,6 @@ import {
   type Effect_StrobeEffect,
   Effect_StrobeEffectSchema,
   type FixtureState,
-  type FixtureState as FixtureStateProto,
   FixtureStateSchema,
   SequenceSchema,
   TimecodedEffect as TimecodeEffectProto,
@@ -39,23 +38,16 @@ import { CSSProperties, JSX, useContext, useState } from 'react';
 import {
   BiDice6,
   BiLineChart,
-  BiMove,
-  BiPalette,
   BiPause,
-  BiSolidBinoculars,
   BiSolidBolt,
   BiStar,
-  BiSun,
 } from 'react-icons/bi';
 import { LuChartBarStacked } from 'react-icons/lu';
-import { MdSpeed } from 'react-icons/md';
 
 import { EffectRenderingContext } from '../contexts/EffectRenderingContext';
 import { PaletteContext } from '../contexts/PaletteContext';
 import { ProjectContext } from '../contexts/ProjectContext';
 import { ChannelTypes } from '../engine/channel';
-import IconPanTilt from '../icons/IconPanTilt';
-import IconRgb from '../icons/IconRgb';
 import { getStates } from '../util/effectUtils';
 import { randomUint64 } from '../util/numberUtils';
 import {
@@ -68,6 +60,7 @@ import { useShortcuts } from '../contexts/ShortcutContext';
 import { sortedEntries } from '../util/sortUtils';
 import { Button, IconButton } from './Button';
 import { ClipboardControls } from './ClipboardControls';
+import { EffectIcons } from './effect';
 import { EffectState } from './EffectState';
 import { NumberInput } from './Input';
 import { Modal } from './Modal';
@@ -140,13 +133,10 @@ export function TimecodeEffect({
 
   // React makes the original style immutable so we clone it to modify it.
   const style = Object.assign({}, originalStyle);
-  const icons: Set<(props: React.SVGProps<SVGSVGElement>) => React.ReactNode> =
-    new Set();
   switch (effect.case) {
     case 'staticEffect':
       if (effect.value.state) {
         style.background = effectColor(effect.value.state, palette);
-        effectIcons(effect.value.state).forEach((i) => icons.add(i));
       }
       break;
     case 'rampEffect':
@@ -187,9 +177,6 @@ export function TimecodeEffect({
           style.background = `repeating-linear-gradient(90deg, ${start} 0, ${end} ${width - 1}px, ${start} ${width}px)`;
           style.backgroundPositionX = `-${offset}px`;
         }
-
-        effectIcons(rampEffect.stateStart).forEach((i) => icons.add(i));
-        effectIcons(rampEffect.stateEnd).forEach((i) => icons.add(i));
       }
       break;
     case 'strobeEffect':
@@ -199,9 +186,6 @@ export function TimecodeEffect({
         const aWidth = effect.value.stateAFames * 2;
         const bWidth = effect.value.stateBFames * 2;
         style.background = `repeating-linear-gradient(-45deg, ${start} 0, ${start} ${aWidth}px, ${end} ${aWidth}px, ${end} ${aWidth + bWidth}px)`;
-
-        effectIcons(effect.value.stateA).forEach((i) => icons.add(i));
-        effectIcons(effect.value.stateB).forEach((i) => icons.add(i));
         break;
       }
   }
@@ -226,11 +210,7 @@ export function TimecodeEffect({
           className={styles.icons}
           style={{ left: Math.max(0, -(style.left || 0)) }}
         >
-          {Array.from(icons).map((I, i) => (
-            <div key={i} className={styles.icon}>
-              <I />
-            </div>
-          ))}
+          <EffectIcons effects={[effect.value]} />
         </div>
       </div>
       <div
@@ -432,38 +412,6 @@ function effectColor(
   } else {
     return DEFAULT_EFFECT_COLOR;
   }
-}
-
-function effectIcons(
-  effect: FixtureStateProto,
-): Array<(props: React.SVGProps<SVGSVGElement>) => React.ReactNode> {
-  const icons: Array<
-    (props: React.SVGProps<SVGSVGElement>) => React.ReactNode
-  > = [];
-  if (effect.lightColor.case === 'color') {
-    icons.push(IconRgb);
-  } else if (effect.lightColor.case === 'paletteColor') {
-    icons.push(BiPalette);
-  }
-  if (effect?.dimmer != null) {
-    icons.push(BiSun);
-  }
-  if (effect?.pan != null || effect?.tilt != null) {
-    icons.push(IconPanTilt);
-  }
-  if (effect?.height != null || effect?.width != null) {
-    icons.push(BiMove);
-  }
-  if (effect?.zoom != null) {
-    icons.push(BiSolidBinoculars);
-  }
-  if (effect?.speed != null) {
-    icons.push(MdSpeed);
-  }
-  if (effect?.strobe) {
-    icons.push(BiSolidBolt);
-  }
-  return icons;
 }
 
 function StaticEffectDetails({

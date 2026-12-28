@@ -1,13 +1,9 @@
 import { create } from '@bufbuild/protobuf';
-import { Effect, FixtureState } from '@dmx-controller/proto/effect_pb';
 import {
   OutputTarget,
   QualifiedFixtureId,
 } from '@dmx-controller/proto/output_pb';
 import { Project, ProjectSchema } from '@dmx-controller/proto/project_pb';
-import { Scene_Tile } from '@dmx-controller/proto/scene_pb';
-
-import { isWledChannel } from '../engine/channel';
 
 import { randomUint64 } from './numberUtils';
 
@@ -125,80 +121,4 @@ export function createNewProject() {
     fixtureDefinitions: {},
     controllerMapping: {},
   });
-}
-
-type Color = FixtureState['lightColor'];
-
-export function tileTileDetails(tile: Scene_Tile) {
-  const colors: Color[] = [];
-  let wled = false;
-
-  const collect = (effect: Effect) => {
-    if (effect.effect.case === 'staticEffect') {
-      if (effect.effect.value.state?.lightColor.case) {
-        colors.push(effect.effect.value.state?.lightColor);
-      }
-      wled ||= hasWledChannel(effect.effect.value.state);
-    } else if (effect.effect.case === 'rampEffect') {
-      if (
-        effect.effect.value.stateStart?.lightColor.case ||
-        effect.effect.value.stateEnd?.lightColor.case
-      ) {
-        colors.push(
-          effect.effect.value.stateStart?.lightColor || {
-            case: undefined,
-            value: undefined,
-          },
-        );
-        colors.push(
-          effect.effect.value.stateEnd?.lightColor || {
-            case: undefined,
-            value: undefined,
-          },
-        );
-      }
-      wled ||= hasWledChannel(effect.effect.value.stateStart);
-      wled ||= hasWledChannel(effect.effect.value.stateEnd);
-    } else if (effect.effect.case === 'strobeEffect') {
-      if (
-        effect.effect.value.stateA?.lightColor.case ||
-        effect.effect.value.stateB?.lightColor.case
-      ) {
-        colors.push(
-          effect.effect.value.stateA?.lightColor || {
-            case: undefined,
-            value: undefined,
-          },
-        );
-        colors.push(
-          effect.effect.value.stateB?.lightColor || {
-            case: undefined,
-            value: undefined,
-          },
-        );
-      }
-      wled ||= hasWledChannel(effect.effect.value.stateA);
-      wled ||= hasWledChannel(effect.effect.value.stateB);
-    }
-  };
-
-  tile.targetedEffects
-    .map((t) => t.effect!)
-    .filter((e) => e != null)
-    .forEach(collect);
-
-  return {
-    colors: colors,
-    wled: wled,
-  };
-}
-
-function hasWledChannel(state: FixtureState | undefined) {
-  let hasChannels = false;
-  for (const [c, v] of Object.entries(state || {})) {
-    if (isWledChannel(c)) {
-      hasChannels ||= v != null;
-    }
-  }
-  return hasChannels;
 }

@@ -17,7 +17,7 @@
     position: absolute;
     background: radial-gradient(
       farthest-corner,
-      var(--col-bg-tile) var(--dim-tile-fade-start),
+      var(--tile-bg) var(--dim-tile-fade-start),
       transparent var(--dim-tile-fade-end)
     );
     inset: 0;
@@ -26,6 +26,8 @@
 
 .tile,
 .tile-placeholder {
+  --tile-bg: var(--col-bg-tile);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -35,14 +37,13 @@
   width: var(--dim-tile-size);
   height: var(--dim-tile-size);
   overflow: hidden;
-  background-color: var(--col-bg-tile);
+  background-color: var(--tile-bg);
   border-radius: var(--dim-border-radius);
   cursor: pointer;
   transition: var(--transition-normal) box-shadow;
 
-  &:hover,
-  &:hover .priority {
-    background-color: var(--col-bg-tile-hover);
+  &:hover {
+    --tile-bg: var(--col-bg-tile-hover);
   }
 
   .active-gage {
@@ -100,15 +101,6 @@
     inset: var(--border-size);
   }
 
-  .wled {
-    position: absolute;
-    z-index: -1;
-    background-image: url('/wled.svg');
-    background-size: cover;
-    pointer-events: none;
-    inset: var(--space-1);
-  }
-
   .priority {
     position: absolute;
     top: 0;
@@ -116,17 +108,28 @@
     z-index: 1;
     flex-shrink: 0;
     padding: var(--space-0-5);
-    color: var(--col-text-dim);
+    font-weight: var(--font-weight-heavy);
     font-size: var(--dim-text-size-sm);
-    background-color: var(--col-bg-higher);
+    text-shadow: 0 0 4px var(--col-bg-tile);
     border-radius: var(--space-1);
   }
 
-  .controller {
+  .icons {
     position: absolute;
-    right: var(--space-0-5);
-    bottom: -12px;
+    right: 0;
+    bottom: 0;
+    left: var(--border-size);
+    display: flex;
+    gap: var(--space-0-5);
+    padding: var(--space-0-5);
+    font-size: var(--dim-text-size-sm);
+    opacity: 0.8;
+    filter: drop-shadow(0 0 4px var(--col-bg-tile));
+    pointer-events: none;
+    mask-image: linear-gradient(to right, #000 75%, transparent);
+  }
+
+  .icon {
     flex-shrink: 0;
-    font-size: var(--dim-text-size-xl);
   }
 }

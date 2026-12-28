@@ -81,10 +81,7 @@ export function isAmountChannel(type: string): type is AmountChannel {
 }
 
 export const WLED_CHANNELS = ['wledEffect', 'wledPalette', 'sendPalette'];
-export type WledChannel = (typeof WLED_CHANNELS)[number];
-export function isWledChannel(type: string): type is WledChannel {
-  return WLED_CHANNELS.includes(type as WledChannel);
-}
+type WledChannel = (typeof WLED_CHANNELS)[number];
 
 export const ALL_CHANNELS = [
   ...COLOR_CHANNELS,
@@ -93,4 +90,5 @@ export const ALL_CHANNELS = [
   ...WLED_CHANNELS,
 ];
 
-export type ChannelTypes = ColorChannel | AngleChannel | AmountChannel;
+export type ChannelTypes =
+  ColorChannel | AngleChannel | AmountChannel | WledChannel;
