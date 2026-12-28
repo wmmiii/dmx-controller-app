@@ -21,9 +21,10 @@ import { BiGridVertical, BiPlus, BiTrash } from 'react-icons/bi';
 
 import { Button, IconButton } from '../../components/Button';
 import { ColorPicker } from '../../components/ColorPicker';
-import { NumberInput, TextInput } from '../../components/Input';
+import { EditableText, NumberInput, TextInput } from '../../components/Input';
 import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
+import { Tabs, TabsType } from '../../components/Tabs';
 import { VersatileElement } from '../../components/VersatileElement';
 import { ProjectContext } from '../../contexts/ProjectContext';
 import {
@@ -42,6 +43,8 @@ import { getOutput } from '../../util/projectUtils';
 import { sortedEntries } from '../../util/sortUtils';
 import { DraggableDmxFixture } from './DmxEditor';
 import styles from './DmxFixtureList.module.css';
+
+const NEW_MODE_KEY = 'new';
 
 interface DmxFixtureListProps {
   outputId: bigint;
@@ -109,55 +112,54 @@ export function DmxFixtureList({
     >
       <h2>Fixture Profiles</h2>
       <ul>
-        {sortedEntries(project.fixtureDefinitions!.dmxFixtureDefinitions).map(
-          ([definitionId, definition]) => (
-            <li key={definitionId}>
-              {definition.name}
-              {Object.entries(definition.modes).map(([modeId, e], i) => {
-                const f: DraggableDmxFixture = {
-                  id: randomUint64(),
-                  definition: BigInt(definitionId),
-                  mode: modeId,
-                };
-                return (
-                  <VersatileElement
-                    key={i}
-                    className={styles.mode}
-                    id={f.id}
-                    element={f}
-                    onClick={() => {
-                      setSelectedId({
-                        definition: BigInt(definitionId),
-                        mode: modeId,
-                      });
-                    }}
-                    onDragComplete={() => {
-                      const output = getOutput(project, outputId);
-                      if (
-                        output.output.case !== 'serialDmxOutput' &&
-                        output.output.case !== 'sacnDmxOutput' &&
-                        output.output.case !== 'artnetDmxOutput'
-                      ) {
-                        throw Error('Tried to edit non DMX output!');
-                      }
-                      if (
-                        Object.keys(output.output.value.fixtures).indexOf(
-                          String(f.id),
-                        ) > -1
-                      ) {
-                        save(
-                          `Add fixture ${definition.name} to output ${output.name}.`,
-                        );
-                      }
-                    }}
-                  >
-                    <BiGridVertical />
-                    {e.name}
-                  </VersatileElement>
-                );
-              })}
-            </li>
-          ),
+        {sortedEntries(
+          project.fixtureDefinitions!.dmxFixtureDefinitions,
+        ).flatMap(([definitionId, definition]) =>
+          Object.entries(definition.modes).map(([modeId, mode], i) => {
+            const f: DraggableDmxFixture = {
+              id: randomUint64(),
+              definition: BigInt(definitionId),
+              mode: modeId,
+            };
+            return (
+              <li key={i}>
+                <VersatileElement
+                  key={i}
+                  className={styles.mode}
+                  id={f.id}
+                  element={f}
+                  onClick={() => {
+                    setSelectedId({
+                      definition: BigInt(definitionId),
+                      mode: modeId,
+                    });
+                  }}
+                  onDragComplete={() => {
+                    const output = getOutput(project, outputId);
+                    if (
+                      output.output.case !== 'serialDmxOutput' &&
+                      output.output.case !== 'sacnDmxOutput' &&
+                      output.output.case !== 'artnetDmxOutput'
+                    ) {
+                      throw Error('Tried to edit non DMX output!');
+                    }
+                    if (
+                      Object.keys(output.output.value.fixtures).indexOf(
+                        String(f.id),
+                      ) > -1
+                    ) {
+                      save(
+                        `Add fixture ${definition.name} to output ${output.name}.`,
+                      );
+                    }
+                  }}
+                >
+                  <BiGridVertical />
+                  {definition.name} — {mode.name}
+                </VersatileElement>
+              </li>
+            );
+          }),
         )}
       </ul>
       <Button
@@ -267,7 +269,7 @@ function EditDefinitionDialog({
         (_, i) => mode.channels[i + 1]?.defaultValue ?? 0,
       ),
     );
-  }, [setTestValues]);
+  }, [id.mode]);
 
   useRenderMode(
     {
@@ -296,131 +298,37 @@ function EditDefinitionDialog({
         .value as DmxFixtureDefinition_Channel_ColorWheelMapping)
     : null;
 
-  return (
-    <Modal
-      title={'Edit ' + definition.name}
-      onClose={close}
-      className={styles.editorWrapper}
-      bodyClass={styles.editor}
-      footer={
-        <Button onClick={close} variant="primary">
-          Done
-        </Button>
-      }
-    >
+  const deleteMode = () => {
+    const existing = Object.values(project.patches)
+      .flatMap((p) => Object.values(p.outputs))
+      .filter(
+        (o) =>
+          o.output.case === 'sacnDmxOutput' ||
+          o.output.case === 'artnetDmxOutput' ||
+          o.output.case === 'serialDmxOutput',
+      )
+      .flatMap((o) =>
+        Object.values(
+          (o.output.value as SacnDmxOutput | ArtnetDmxOutput | SerialDmxOutput)
+            .fixtures,
+        ),
+      )
+      .find(
+        (f) =>
+          f.fixtureDefinitionId === id.definition && f.fixtureMode === id.mode,
+      );
+    if (existing) {
+      alert(`Fixture mode used by ${existing.name}!`);
+      return;
+    }
+    delete definition.modes[id.mode];
+    save(`Delete mode ${mode.name} from ${definition.name}.`);
+    setModeId(Object.keys(definition.modes)[0]);
+  };
+
+  const body = (
+    <div className={styles.modeBody}>
       <div className={styles.editorMetadata}>
-        <label>
-          <span>Name</span>
-          <TextInput
-            value={definition.name}
-            onChange={(v) => {
-              definition.name = v;
-              save(`Change fixture profile name to ${v}.`);
-            }}
-          />
-        </label>
-        <label>
-          <span>Manufacturer</span>
-          <TextInput
-            value={definition.manufacturer}
-            onChange={(v) => {
-              definition.manufacturer = v;
-              save(
-                `Set manufacturer of fixture profile ${definition.name} to ${v}.`,
-              );
-            }}
-          />
-        </label>
-        <div className={styles.spacer}></div>
-        <IconButton
-          variant="warning"
-          title="Delete Fixture Profile"
-          onClick={deleteDefinition}
-        >
-          <BiTrash />
-        </IconButton>
-      </div>
-      <hr />
-      <div className={styles.editorMetadata}>
-        <label>
-          <span>Mode</span>
-          <Select
-            value={id.mode}
-            onChange={(value) => {
-              if (value === 'new') {
-                const modeId = randomUint64();
-                definition.modes[modeId.toString()] = create(
-                  DmxFixtureDefinition_ModeSchema,
-                  {
-                    name: 'New Mode',
-                    numChannels: 1,
-                  },
-                );
-                save('Add new fixture mode.');
-                setModeId(modeId.toString());
-              } else {
-                setModeId(value);
-              }
-            }}
-            options={[
-              ...Object.keys(definition.modes).map((m) => ({
-                value: m,
-                label: definition.modes[m].name,
-              })),
-              { value: 'new', label: '+ Create New Mode' },
-            ]}
-          />
-        </label>
-        <div className={styles.spacer}></div>
-        <IconButton
-          variant="warning"
-          title="Delete Fixture Mode"
-          onClick={() => {
-            const existing = Object.values(project.patches)
-              .flatMap((p) => Object.values(p.outputs))
-              .filter(
-                (o) =>
-                  o.output.case === 'sacnDmxOutput' ||
-                  o.output.case === 'artnetDmxOutput' ||
-                  o.output.case === 'serialDmxOutput',
-              )
-              .flatMap((o) =>
-                Object.values(
-                  (
-                    o.output.value as
-                      SacnDmxOutput | ArtnetDmxOutput | SerialDmxOutput
-                  ).fixtures,
-                ),
-              )
-              .find(
-                (f) =>
-                  f.fixtureDefinitionId === id.definition &&
-                  f.fixtureMode === id.mode,
-              );
-            if (existing) {
-              alert(`Fixture mode used by ${existing.name}!`);
-              return;
-            }
-            delete definition.modes[id.mode];
-            save(`Delete mode ${mode.name} from ${definition.name}.`);
-            setModeId(Object.keys(definition.modes)[0]);
-          }}
-          disabled={Object.entries(definition.modes).length < 2}
-        >
-          <BiTrash />
-        </IconButton>
-      </div>
-      <div className={styles.editorMetadata}>
-        <label>
-          <span>Mode name</span>
-          <TextInput
-            value={mode.name}
-            onChange={(value) => {
-              mode.name = value;
-              save(`Change mode name to ${value}.`);
-            }}
-          />
-        </label>
         <label>
           <span>Total channels</span>
           <NumberInput
@@ -446,152 +354,256 @@ function EditDefinitionDialog({
         </label>
       </div>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Channel</th>
-            <th>Type</th>
-            <th>Default</th>
-            <th>Min Deg</th>
-            <th>Max Deg</th>
-            <th>Min Value</th>
-            <th>Max Value</th>
-            <th>Test</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from(Array(mode.numChannels), (_, i) => {
-            const index = i + 1;
-            const channel = mode.channels[index];
-            return (
-              <tr key={index}>
-                <td>{index}</td>
-                <td>
-                  <Select
-                    value={channel?.type || 'unset'}
-                    onChange={(value) => {
-                      if (value === 'unset') {
-                        delete mode.channels[index];
-                        save(`Delete mapping for channel ${index}.`);
-                        return;
-                      }
+      <div className={styles.channels}>
+        <table>
+          <thead>
+            <tr>
+              <th>Channel</th>
+              <th>Type</th>
+              <th>Default</th>
+              <th>Min Deg</th>
+              <th>Max Deg</th>
+              <th>Min Value</th>
+              <th>Max Value</th>
+              <th>Test</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from(Array(mode.numChannels), (_, i) => {
+              const index = i + 1;
+              const channel = mode.channels[index];
+              return (
+                <tr key={index}>
+                  <td>{index}</td>
+                  <td>
+                    <Select
+                      value={channel?.type || 'unset'}
+                      onChange={(value) => {
+                        if (value === 'unset') {
+                          delete mode.channels[index];
+                          save(`Delete mapping for channel ${index}.`);
+                          return;
+                        }
 
-                      const newType = value as ChannelTypes;
-                      if (mode.channels[index] == null) {
-                        mode.channels[index] = create(
-                          DmxFixtureDefinition_ChannelSchema,
-                          {
-                            type: newType,
-                            mapping: {
-                              case: undefined,
-                              value: undefined,
+                        const newType = value as ChannelTypes;
+                        if (mode.channels[index] == null) {
+                          mode.channels[index] = create(
+                            DmxFixtureDefinition_ChannelSchema,
+                            {
+                              type: newType,
+                              mapping: {
+                                case: undefined,
+                                value: undefined,
+                              },
                             },
-                          },
-                        );
-                      }
+                          );
+                        }
 
-                      const channel = mode.channels[index];
+                        const channel = mode.channels[index];
 
-                      if (isAngleChannel(newType)) {
-                        if (channel.mapping.case !== 'angleMapping') {
+                        if (isAngleChannel(newType)) {
+                          if (channel.mapping.case !== 'angleMapping') {
+                            channel.mapping = {
+                              case: 'angleMapping',
+                              value: create(
+                                DmxFixtureDefinition_Channel_AngleMappingSchema,
+                                {
+                                  minDegrees: 0,
+                                  maxDegrees: 360,
+                                },
+                              ),
+                            };
+                          }
+                        } else if (isAmountChannel(newType)) {
+                          if (channel.mapping.case !== 'amountMapping') {
+                            channel.mapping = {
+                              case: 'amountMapping',
+                              value: create(
+                                DmxFixtureDefinition_Channel_AmountMappingSchema,
+                                {
+                                  minValue: 0,
+                                  maxValue: 255,
+                                },
+                              ),
+                            };
+                          }
+                        } else if (newType === 'color_wheel') {
+                          if (channel.mapping.case !== 'colorWheelMapping') {
+                            channel.mapping = {
+                              case: 'colorWheelMapping',
+                              value: create(
+                                DmxFixtureDefinition_Channel_ColorWheelMappingSchema,
+                                {},
+                              ),
+                            };
+                          }
+                        } else if (channel.mapping.case != undefined) {
                           channel.mapping = {
-                            case: 'angleMapping',
-                            value: create(
-                              DmxFixtureDefinition_Channel_AngleMappingSchema,
-                              {
-                                minDegrees: 0,
-                                maxDegrees: 360,
-                              },
-                            ),
+                            case: undefined,
+                            value: undefined,
                           };
                         }
-                      } else if (isAmountChannel(newType)) {
-                        if (channel.mapping.case !== 'amountMapping') {
-                          channel.mapping = {
-                            case: 'amountMapping',
-                            value: create(
-                              DmxFixtureDefinition_Channel_AmountMappingSchema,
-                              {
-                                minValue: 0,
-                                maxValue: 255,
-                              },
-                            ),
-                          };
+                        channel.type = newType;
+                        save(`Change type of mapping for channel ${index}.`);
+                      }}
+                      options={[
+                        { value: 'unset', label: 'Unset' },
+                        { value: 'other', label: 'Other' },
+                        ...[
+                          ...COLOR_CHANNELS,
+                          ...AMOUNT_CHANNELS,
+                          ...ANGLE_CHANNELS,
+                        ]
+                          .flatMap((t) => [t, `${t}-fine`])
+                          .map((t) => ({ value: t, label: t })),
+                        { value: 'color_wheel', label: 'color wheel' },
+                      ]}
+                    />
+                  </td>
+                  <td>
+                    {channel != null && (
+                      <NumberInput
+                        mode="dmx"
+                        value={channel.defaultValue}
+                        onChange={(v) => {
+                          channel.defaultValue = v;
+                          update();
+                        }}
+                        onFinalize={(v) =>
+                          save(
+                            `Set default value of channel mapping ${index} to ${v}.`,
+                          )
                         }
-                      } else if (newType === 'color_wheel') {
-                        if (channel.mapping.case !== 'colorWheelMapping') {
-                          channel.mapping = {
-                            case: 'colorWheelMapping',
-                            value: create(
-                              DmxFixtureDefinition_Channel_ColorWheelMappingSchema,
-                              {},
-                            ),
-                          };
-                        }
-                      } else if (channel.mapping.case != undefined) {
-                        channel.mapping = {
-                          case: undefined,
-                          value: undefined,
-                        };
-                      }
-                      channel.type = newType;
-                      save(`Change type of mapping for channel ${index}.`);
-                    }}
-                    options={[
-                      { value: 'unset', label: 'Unset' },
-                      { value: 'other', label: 'Other' },
-                      ...[
-                        ...COLOR_CHANNELS,
-                        ...AMOUNT_CHANNELS,
-                        ...ANGLE_CHANNELS,
-                      ]
-                        .flatMap((t) => [t, `${t}-fine`])
-                        .map((t) => ({ value: t, label: t })),
-                      { value: 'color_wheel', label: 'color wheel' },
-                    ]}
+                      />
+                    )}
+                  </td>
+                  <ChannelMapping
+                    index={index}
+                    type={channel?.type}
+                    mapping={channel?.mapping}
+                    setWheelChannel={setWheelChannel}
                   />
-                </td>
-                <td>
-                  {channel != null && (
+                  <td>
                     <NumberInput
                       mode="dmx"
-                      value={channel.defaultValue}
-                      onChange={(v) => {
-                        channel.defaultValue = v;
-                        update();
+                      value={testValues[i] || 0}
+                      onFinalize={(v) => {
+                        setTestValues((testValues) =>
+                          Array.from({ length: mode.numChannels }, (_, j) =>
+                            j === i ? v : (testValues[j] ?? 0),
+                          ),
+                        );
                       }}
-                      onFinalize={(v) =>
-                        save(
-                          `Set default value of channel mapping ${index} to ${v}.`,
-                        )
-                      }
                     />
-                  )}
-                </td>
-                <ChannelMapping
-                  index={index}
-                  type={channel?.type}
-                  mapping={channel?.mapping}
-                  setWheelChannel={setWheelChannel}
-                />
-                <td>
-                  <NumberInput
-                    mode="dmx"
-                    value={testValues[i] || 0}
-                    onFinalize={(v) => {
-                      setTestValues((testValues) =>
-                        Array.from({ length: mode.numChannels }, (_, j) =>
-                          j === i ? v : (testValues[j] ?? 0),
-                        ),
-                      );
-                    }}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const tabs: TabsType = {};
+  for (const [modeId, tabMode] of sortedEntries(definition.modes)) {
+    tabs[modeId] = {
+      name: (
+        <>
+          <EditableText
+            value={tabMode.name}
+            onChange={(name) => {
+              tabMode.name = name;
+              save(`Change mode name to ${name}.`);
+            }}
+          />
+          {Object.keys(definition.modes).length > 1 && modeId === id.mode && (
+            <>
+              &nbsp;
+              <BiTrash
+                size="1em"
+                title="Delete Fixture Mode"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  deleteMode();
+                }}
+              />
+            </>
+          )}
+        </>
+      ),
+      contents: body,
+    };
+  }
+
+  tabs[NEW_MODE_KEY] = {
+    name: <BiPlus title="New mode" />,
+    contents: <></>,
+  };
+
+  return (
+    <Modal
+      title={
+        <>
+          Edit&nbsp;
+          <EditableText
+            value={definition.name}
+            onChange={(v) => {
+              definition.name = v;
+              save(`Change fixture profile name to ${v}.`);
+            }}
+          />
+        </>
+      }
+      onClose={close}
+      className={styles.editorWrapper}
+      bodyClass={styles.editor}
+      footer={
+        <Button onClick={close} variant="primary">
+          Done
+        </Button>
+      }
+    >
+      <div className={styles.editorMetadata}>
+        <label>
+          <span>Manufacturer</span>
+          <TextInput
+            value={definition.manufacturer}
+            onChange={(v) => {
+              definition.manufacturer = v;
+              save(
+                `Set manufacturer of fixture profile ${definition.name} to ${v}.`,
+              );
+            }}
+          />
+        </label>
+        <div className={styles.spacer}></div>
+        <IconButton
+          variant="warning"
+          title="Delete Fixture Profile"
+          onClick={deleteDefinition}
+        >
+          <BiTrash />
+        </IconButton>
+      </div>
+      <Tabs
+        className={styles.modeTabs}
+        tabs={tabs}
+        selectedTab={id.mode}
+        setSelectedTab={(tabKey) => {
+          if (tabKey === NEW_MODE_KEY) {
+            const modeId = randomUint64().toString();
+            definition.modes[modeId] = create(DmxFixtureDefinition_ModeSchema, {
+              name: 'New Mode',
+              numChannels: 1,
+            });
+            save('Add new fixture mode.');
+            setModeId(modeId);
+          } else {
+            setModeId(tabKey);
+          }
+        }}
+      />
       {wheel && (
         <ColorWheelEditor wheel={wheel} onClose={() => setWheelChannel(null)} />
       )}

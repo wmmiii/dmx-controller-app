@@ -6,7 +6,7 @@
 
   /* Backgrounds */
   --col-bg: #080808;
-  --col-bg-higher: #181818;
+  --col-bg-higher: #121212;
   --col-bg-higher-hover: color-mix(in srgb, var(--col-bg-higher), #fff 20%);
   --col-bg-active: color-mix(in srgb, var(--col-accent), black 36%);
   --col-bg-active-lower: color-mix(in srgb, var(--col-accent), black 50%);

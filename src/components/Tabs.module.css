@@ -12,8 +12,7 @@
 
 .tabs {
   display: flex;
-  flex-direction: row;
-  flex-shrink: 0;
+  flex-flow: row wrap;
   align-self: flex-end;
   min-height: 0;
   padding: 0 var(--space-1);
@@ -38,7 +37,7 @@
 
 .selected {
   border-color: var(--col-border);
-  border-bottom-color: var(--col-bg) !important;
+  border-bottom-color: var(--tabs-bg, var(--col-bg)) !important;
 }
 
 .contents {

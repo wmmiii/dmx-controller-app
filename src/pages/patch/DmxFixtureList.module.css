@@ -58,7 +58,8 @@
 .editor {
   display: flex;
   flex-direction: column;
-  min-width: 60em;
+  min-width: min(60em, 100vw);
+  height: 100%;
 
   th,
   td {
@@ -68,6 +69,30 @@
   label input,
   label select {
     margin-left: var(--space-1);
+  }
+}
+
+.mode-tabs {
+  --tabs-bg: var(--col-bg-higher);
+
+  flex: 1;
+  min-height: 0;
+}
+
+.mode-body {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+}
+
+.channels {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+
+  table {
+    width: 100%;
   }
 }
 
