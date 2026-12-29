@@ -7,6 +7,7 @@ import {
   PaletteColor,
 } from '@dmx-controller/proto/color_pb';
 import { FixtureState } from '@dmx-controller/proto/effect_pb';
+import { rgbaToHsva } from '@uiw/react-color';
 import ColorConverter from 'cie-rgb-color-converter';
 
 export const DEFAULT_COLOR_PALETTE = create(ColorPaletteSchema, {
@@ -71,6 +72,25 @@ export function parseHexColor(text: string) {
     return parseInt(width === 1 ? channel + channel : channel, 16) / 255;
   });
   return { red, green, blue };
+}
+
+export function comparePalettes(a: ColorPalette, b: ColorPalette): number {
+  for (const key of ['primary', 'secondary', 'tertiary'] as const) {
+    const [aHue, bHue] = [a, b].map((palette) => {
+      const color = palette[key]?.color;
+      if (!color) {
+        return 360;
+      }
+      const { red: r, green: g, blue: b } = color;
+      const { h, s } = rgbaToHsva({ r, g, b, a: 1 });
+
+      return s === 0 ? 360 : Math.round(h) % 360;
+    });
+    if (aHue !== bHue) {
+      return aHue - bHue;
+    }
+  }
+  return 0;
 }
 
 export function cieToColor(x: number, y: number, bri: number) {

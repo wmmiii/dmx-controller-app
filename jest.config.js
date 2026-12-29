@@ -22,6 +22,9 @@ module.exports = {
       },
     ],
   },
-  transformIgnorePatterns: ['node_modules/(?!(@dmx-controller|@bufbuild))'],
+  // colors-named (via @uiw/react-color) is ESM-only; pnpm nests it under .pnpm/.
+  transformIgnorePatterns: [
+    'node_modules/(?!(@dmx-controller|@bufbuild|(\\.pnpm/)?colors-named))',
+  ],
   extensionsToTreatAsEsm: ['.ts'],
 };

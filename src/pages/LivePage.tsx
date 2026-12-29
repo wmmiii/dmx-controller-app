@@ -37,7 +37,7 @@ import { PaletteContext } from '../contexts/PaletteContext';
 import { ProjectContext } from '../contexts/ProjectContext';
 import { deleteBindings } from '../external_controller/externalController';
 import { useRenderMode } from '../hooks/renderMode';
-import { DEFAULT_COLOR_PALETTE } from '../util/colorUtil';
+import { DEFAULT_COLOR_PALETTE, comparePalettes } from '../util/colorUtil';
 import { randomUint64 } from '../util/numberUtils';
 import { getActiveScene } from '../util/sceneUtils';
 
@@ -49,10 +49,20 @@ export function LivePage(): JSX.Element {
   const projectRef = useRef<Project>(project);
 
   const [selectedId, setSelectedId] = useState<bigint>(0n);
-  const [editPalette, setEditPalette] = useState(false);
+
+  // Palette ids in the order shown when editing began, or null when not editing.
+  const [editOrder, setEditOrder] = useState<bigint[] | null>(null);
+  const editPalette = editOrder !== null;
 
   const scene = project?.scenes[project.activeScene.toString()];
   const selected = scene.tileMap.find((t) => t.id === selectedId);
+
+  // Keep the order fixed while editing so swatches don't move as colors change.
+  const palettes = [...scene.colorPalettes].sort(
+    editOrder
+      ? (a, b) => editOrder.indexOf(a.id) - editOrder.indexOf(b.id)
+      : comparePalettes,
+  );
 
   useEffect(() => {
     projectRef.current = project;
@@ -120,7 +130,7 @@ export function LivePage(): JSX.Element {
         }
       />
       <div className={styles.palettes}>
-        {scene?.colorPalettes.map((palette) => (
+        {palettes.map((palette) => (
           <PaletteSwatch
             key={String(palette.id)}
             palette={palette}
@@ -163,13 +173,23 @@ export function LivePage(): JSX.Element {
           />
         ))}
         <Button
-          onClick={() => setEditPalette((e) => !e)}
+          onClick={() => {
+            if (editPalette) {
+              setEditOrder(null);
+            } else {
+              // Cover every scene, since the scene can change while editing.
+              const allPalettes = Object.values(project.scenes).flatMap(
+                (s) => s.colorPalettes,
+              );
+              setEditOrder(allPalettes.sort(comparePalettes).map((p) => p.id));
+            }
+          }}
           variant={editPalette ? 'primary' : 'default'}
           icon={<BiPencil />}
         >
-          Edit palettes
+          {editPalette ? 'Save' : 'Edit'} palettes
         </Button>
-        {editPalette && (
+        {editOrder && (
           <Button
             icon={<BiPlus />}
             onClick={() => {
@@ -187,6 +207,7 @@ export function LivePage(): JSX.Element {
               newPalette.id = randomUint64();
               newPalette.name = 'New color palette';
               scene.colorPalettes.push(newPalette);
+              setEditOrder([...editOrder, newPalette.id]);
 
               scene.lastActiveColorPalette = scene.activeColorPalette;
               scene.activeColorPalette = newPalette.id;
