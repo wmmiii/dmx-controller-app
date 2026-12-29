@@ -55,7 +55,7 @@ function DisplayEditor() {
       }))}
       listHeader={
         <Button
-          icon={<BiPlus size={18} />}
+          icon={<BiPlus />}
           onClick={() => {
             const newId = randomUint64();
             project.displays[newId.toString()] = create(VirtualDisplaySchema, {
@@ -68,7 +68,7 @@ function DisplayEditor() {
             navigate(`/patch/displays/${newId}`);
           }}
         >
-          Add New Display
+          Add display
         </Button>
       }
       emptyPlaceholder={
@@ -139,7 +139,7 @@ function DisplayEditorPane({
             clearDisplay();
           }}
         >
-          Delete {display.name}
+          Delete display
         </Button>
       </div>
       <div className={styles.settings}>
@@ -389,14 +389,15 @@ function AddSegmentDropdown({ display }: AddSegmentDropdownProps) {
     <Select
       value=""
       onChange={handleAdd}
-      placeholder="Add a segment..."
-      options={[
-        { value: '', label: 'Add a segment...', disabled: true },
-        ...availableSegments.map((seg) => ({
-          value: `${seg.outputId}:${seg.segmentIndex}`,
-          label: `${seg.outputName} / Segment ${seg.segmentIndex + 1}`,
-        })),
-      ]}
+      placeholder={
+        <>
+          <BiPlus /> Add segment
+        </>
+      }
+      options={availableSegments.map((seg) => ({
+        value: `${seg.outputId}:${seg.segmentIndex}`,
+        label: `${seg.outputName} / Segment ${seg.segmentIndex + 1}`,
+      }))}
     />
   );
 }

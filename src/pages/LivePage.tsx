@@ -44,8 +44,6 @@ import { getActiveScene } from '../util/sceneUtils';
 import { sortedEntries } from '../util/sortUtils';
 import styles from './LivePage.module.css';
 
-const NEW_SCENE_KEY = 'new';
-
 export function LivePage(): JSX.Element {
   const { project, save } = useContext(ProjectContext);
   const projectRef = useRef<Project>(project);
@@ -196,7 +194,7 @@ export function LivePage(): JSX.Element {
               save('Add new color palette');
             }}
           >
-            Palette
+            Add palette
           </Button>
         )}
       </div>
@@ -208,41 +206,25 @@ export function LivePage(): JSX.Element {
     const sceneId = BigInt(sceneIdString);
     tabs[sceneId.toString()] = {
       name: (
-        <>
-          <EditableText
-            value={scene.name}
-            onChange={(name) => {
-              scene.name = name;
-              save(`Change name of scene to ${name}.`);
-            }}
-          />
-          {Object.keys(project.scenes).length > 1 &&
-            project.activeScene === sceneId && (
-              <>
-                &nbsp;
-                <BiTrash
-                  size="1em"
-                  onClick={(ev) => {
-                    delete project.scenes[sceneId.toString()];
-                    project.activeScene = BigInt(
-                      Object.keys(project.scenes)[0],
-                    );
-                    save(`Delete scene ${scene.name}.`);
-                    ev.stopPropagation();
-                  }}
-                />
-              </>
-            )}
-        </>
+        <EditableText
+          value={scene.name}
+          onChange={(name) => {
+            scene.name = name;
+            save(`Change name of scene to ${name}.`);
+          }}
+        />
       ),
       contents: body,
+      ...(Object.keys(project.scenes).length > 1 && {
+        deleteTitle: 'Delete scene',
+        onDelete: () => {
+          delete project.scenes[sceneId.toString()];
+          project.activeScene = BigInt(Object.keys(project.scenes)[0]);
+          save(`Delete scene ${scene.name}.`);
+        },
+      }),
     };
   }
-
-  tabs[NEW_SCENE_KEY] = {
-    name: <BiPlus />,
-    contents: <></>,
-  };
 
   return (
     <PaletteContext.Provider
@@ -257,25 +239,25 @@ export function LivePage(): JSX.Element {
         tabs={tabs}
         selectedTab={project.activeScene.toString()}
         setSelectedTab={(tabKey) => {
-          if (tabKey === NEW_SCENE_KEY) {
-            const newSceneId = randomUint64();
-            project.scenes[newSceneId.toString()] = create(SceneSchema, {
-              name: 'New Scene',
-              tileMap: [],
-              colorPalettes: scene.colorPalettes,
-              activeColorPalette: scene.activeColorPalette,
-              lastActiveColorPalette: scene.activeColorPalette,
-              colorPaletteTransitionDurationMs: 3_000,
-              controllerBindings: { bindings: {} },
-            });
-            project.activeScene = newSceneId;
-            save('Add new scene');
-          } else {
-            const sceneId = BigInt(tabKey);
-            project.activeScene = sceneId;
-            const scene = project.scenes[sceneId.toString()];
-            save(`Switch to scene ${scene.name}`);
-          }
+          const sceneId = BigInt(tabKey);
+          project.activeScene = sceneId;
+          const scene = project.scenes[sceneId.toString()];
+          save(`Switch to scene ${scene.name}`);
+        }}
+        newLabel="Add scene"
+        onNew={() => {
+          const newSceneId = randomUint64();
+          project.scenes[newSceneId.toString()] = create(SceneSchema, {
+            name: 'New Scene',
+            tileMap: [],
+            colorPalettes: scene.colorPalettes,
+            activeColorPalette: scene.activeColorPalette,
+            lastActiveColorPalette: scene.activeColorPalette,
+            colorPaletteTransitionDurationMs: 3_000,
+            controllerBindings: { bindings: {} },
+          });
+          project.activeScene = newSceneId;
+          save('Add new scene');
         }}
         after={
           <>
@@ -471,7 +453,7 @@ function TileEditor({ tileMap, onClose }: TileEditorProps) {
                 }}
               />
               <IconButton
-                title="Remove audio reactivity."
+                title="Remove audio reactivity"
                 onClick={() => {
                   tile.audioDetails = undefined;
                   save(`Make ${tile.name} not audio reactive`);

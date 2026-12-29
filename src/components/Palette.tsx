@@ -6,6 +6,7 @@ import { BiCog, BiTrash } from 'react-icons/bi';
 
 import { ProjectContext } from '../contexts/ProjectContext';
 import { colorToHex } from '../util/colorUtil';
+import { selectable } from '../util/selectable';
 
 import { BindingContext } from '../external_controller/externalController';
 import { Button, IconButton } from './Button';
@@ -55,7 +56,7 @@ export function PaletteSwatch({
         { [styles.active]: active },
         styles.paletteSwatch,
       )}
-      onClick={onClick}
+      {...selectable(onClick)}
       title={palette.name}
     >
       {edit && (

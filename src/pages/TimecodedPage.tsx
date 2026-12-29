@@ -22,7 +22,6 @@ import {
   BiPlay,
   BiPlus,
   BiTrash,
-  BiTrashAlt,
 } from 'react-icons/bi';
 import {
   getCurrentTimeMs,
@@ -75,8 +74,6 @@ import {
 import { getTrackBeatConverters, preloadWasm } from '../wasm/engine';
 import styles from './TimecodedPage.module.css';
 
-const NEW_SHOW_KEY = 'new';
-
 export function TimecodedPage() {
   const { project, save } = useContext(ProjectContext);
 
@@ -88,39 +85,24 @@ export function TimecodedPage() {
     )) {
       tabs[showId] = {
         name: (
-          <>
-            <EditableText
-              value={show.name}
-              onChange={(name) => {
-                show.name = name;
-                save(`Change name of timecoded show to ${name}.`);
-              }}
-            />
-            {project.selectedShow === BigInt(showId) && (
-              <>
-                &nbsp;
-                <BiTrash
-                  size="1em"
-                  onClick={(ev) => {
-                    delete project.shows[showId];
-
-                    project.selectedShow = 0n;
-                    save(`Delete timecoded show ${show.name}.`);
-                    ev.stopPropagation();
-                  }}
-                />
-              </>
-            )}
-          </>
+          <EditableText
+            value={show.name}
+            onChange={(name) => {
+              show.name = name;
+              save(`Change name of timecoded show to ${name}.`);
+            }}
+          />
         ),
         contents: <TimecodedBody show={show} />,
+        deleteTitle: 'Delete show',
+        onDelete: () => {
+          delete project.shows[showId];
+
+          project.selectedShow = 0n;
+          save(`Delete timecoded show ${show.name}.`);
+        },
       };
     }
-
-    tabs[NEW_SHOW_KEY] = {
-      name: <BiPlus />,
-      contents: <></>,
-    };
 
     return tabs;
   }, [project.shows, project.selectedShow]);
@@ -131,22 +113,21 @@ export function TimecodedPage() {
       tabs={showTabs}
       selectedTab={String(project.selectedShow)}
       setSelectedTab={(showId) => {
-        if (showId === NEW_SHOW_KEY) {
-          const id = randomUint64();
-          project.shows[String(id)] = create(TimecodedShowSchema, {
-            name: 'New Show',
-            palettes: [{ t: 0n, colorPalette: DEFAULT_COLOR_PALETTE }],
-            outputs: [],
-          });
-          project.selectedShow = id;
-          save('Add new timecoded show.');
-          return;
-        }
-
         const showName = project.shows[showId].name;
         project.selectedShow = BigInt(showId);
 
         save(`Select timecoded show ${showName}.`);
+      }}
+      newLabel="Add show"
+      onNew={() => {
+        const id = randomUint64();
+        project.shows[String(id)] = create(TimecodedShowSchema, {
+          name: 'New Show',
+          palettes: [{ t: 0n, colorPalette: DEFAULT_COLOR_PALETTE }],
+          outputs: [],
+        });
+        project.selectedShow = id;
+        save('Add new timecoded show.');
       }}
     />
   );
@@ -757,7 +738,7 @@ function TrackMeta({
           />
           <Spacer />
           <IconButton variant="warning" title="Delete track" onClick={onDelete}>
-            <BiTrashAlt />
+            <BiTrash />
           </IconButton>
         </div>
       )}

@@ -88,7 +88,10 @@ export function ControllerButton(props: ControllerButtonProps) {
   );
 }
 
-interface IconButtonProps extends BaseButtonProps {
+interface IconButtonProps
+  extends
+    BaseButtonProps,
+    Omit<ComponentProps<'button'>, keyof BaseButtonProps> {
   title: string;
   children: JSX.Element;
 }
@@ -100,9 +103,11 @@ export function IconButton({
   disabled,
   title,
   children,
+  ...buttonProps
 }: IconButtonProps): JSX.Element {
   return (
     <button
+      {...buttonProps}
       title={title}
       className={clsx(
         styles.baseButton,
@@ -110,7 +115,7 @@ export function IconButton({
         classFromVariant(variant),
         className,
       )}
-      onMouseDown={onClick}
+      onClick={onClick}
       disabled={disabled}
     >
       {children}

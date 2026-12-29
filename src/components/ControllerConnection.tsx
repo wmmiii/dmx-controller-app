@@ -298,7 +298,7 @@ function ControllerBindingModal({
                   />
                 )}
                 <IconButton
-                  title="Remove binding"
+                  title="Delete binding"
                   variant="warning"
                   onClick={() => {
                     deleteAction(project, bindingId, channel);
@@ -323,7 +323,7 @@ function ControllerBindingModal({
             }}
             disabled={isAddingBinding}
           >
-            {isAddingBinding ? 'Move a controller input...' : 'Add Binding'}
+            {isAddingBinding ? 'Move a controller input...' : 'Add binding'}
           </Button>
         </div>
       </Modal>

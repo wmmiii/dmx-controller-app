@@ -15,9 +15,10 @@
   font-size: var(--dim-text-size-sm);
 
   .icon {
+    display: flex;
     width: 18px;
     height: 18px;
-    font-size: var(--dim-text-size-sm);
+    font-size: var(--dim-text-size-lg);
   }
 }
 

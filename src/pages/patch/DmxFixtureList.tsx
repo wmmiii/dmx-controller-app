@@ -44,8 +44,6 @@ import { sortedEntries } from '../../util/sortUtils';
 import { DraggableDmxFixture } from './DmxEditor';
 import styles from './DmxFixtureList.module.css';
 
-const NEW_MODE_KEY = 'new';
-
 interface DmxFixtureListProps {
   outputId: bigint;
   className: string;
@@ -163,6 +161,7 @@ export function DmxFixtureList({
         )}
       </ul>
       <Button
+        icon={<BiPlus />}
         onClick={() => {
           const definitionId = randomUint64();
           const newDefinition = create(DmxFixtureDefinitionSchema, {
@@ -186,7 +185,7 @@ export function DmxFixtureList({
           save('Create new fixture profile.');
         }}
       >
-        + Add New Fixture Profile
+        Add fixture profile
       </Button>
       <p className={styles.hint}>
         <strong>Hint:</strong> You can drag and drop .gdtf fixture profile files
@@ -509,37 +508,21 @@ function EditDefinitionDialog({
   for (const [modeId, tabMode] of sortedEntries(definition.modes)) {
     tabs[modeId] = {
       name: (
-        <>
-          <EditableText
-            value={tabMode.name}
-            onChange={(name) => {
-              tabMode.name = name;
-              save(`Change mode name to ${name}.`);
-            }}
-          />
-          {Object.keys(definition.modes).length > 1 && modeId === id.mode && (
-            <>
-              &nbsp;
-              <BiTrash
-                size="1em"
-                title="Delete Fixture Mode"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  deleteMode();
-                }}
-              />
-            </>
-          )}
-        </>
+        <EditableText
+          value={tabMode.name}
+          onChange={(name) => {
+            tabMode.name = name;
+            save(`Change mode name to ${name}.`);
+          }}
+        />
       ),
       contents: body,
+      ...(Object.keys(definition.modes).length > 1 && {
+        deleteTitle: 'Delete mode',
+        onDelete: deleteMode,
+      }),
     };
   }
-
-  tabs[NEW_MODE_KEY] = {
-    name: <BiPlus title="New mode" />,
-    contents: <></>,
-  };
 
   return (
     <Modal
@@ -580,7 +563,7 @@ function EditDefinitionDialog({
         <div className={styles.spacer}></div>
         <IconButton
           variant="warning"
-          title="Delete Fixture Profile"
+          title="Delete fixture profile"
           onClick={deleteDefinition}
         >
           <BiTrash />
@@ -590,18 +573,16 @@ function EditDefinitionDialog({
         className={styles.modeTabs}
         tabs={tabs}
         selectedTab={id.mode}
-        setSelectedTab={(tabKey) => {
-          if (tabKey === NEW_MODE_KEY) {
-            const modeId = randomUint64().toString();
-            definition.modes[modeId] = create(DmxFixtureDefinition_ModeSchema, {
-              name: 'New Mode',
-              numChannels: 1,
-            });
-            save('Add new fixture mode.');
-            setModeId(modeId);
-          } else {
-            setModeId(tabKey);
-          }
+        setSelectedTab={setModeId}
+        newLabel="Add mode"
+        onNew={() => {
+          const modeId = randomUint64().toString();
+          definition.modes[modeId] = create(DmxFixtureDefinition_ModeSchema, {
+            name: 'New Mode',
+            numChannels: 1,
+          });
+          save('Add new fixture mode.');
+          setModeId(modeId);
         }}
       />
       {wheel && (
@@ -784,6 +765,7 @@ function ColorWheelEditor({ wheel, onClose }: ColorWheelEditorProps) {
                 <td>
                   <IconButton
                     title={`Delete ${c.name}`}
+                    variant="warning"
                     onClick={() => {
                       wheel.colors = wheel.colors.filter((color) => color != c);
                       save(`Deleted color ${c.name} from wheel.`);
@@ -816,7 +798,7 @@ function ColorWheelEditor({ wheel, onClose }: ColorWheelEditorProps) {
                   save('Added color to color wheel.');
                 }}
               >
-                Add new Color
+                Add color
               </Button>
             </td>
           </tr>

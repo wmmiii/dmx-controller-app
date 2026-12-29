@@ -29,7 +29,7 @@ interface SelectProps<T extends string | number> {
   value: T;
   onChange: (value: T) => void;
   options: SelectItems<T>;
-  placeholder?: string;
+  placeholder?: ReactNode;
   title?: string;
   disabled?: boolean;
   className?: string;
@@ -62,7 +62,9 @@ export function Select<T extends string | number>({
         disabled={option.disabled}
         className={styles.item}
       >
-        <BaseSelect.ItemText>{option.label}</BaseSelect.ItemText>
+        <BaseSelect.ItemText className={styles.label}>
+          {option.label}
+        </BaseSelect.ItemText>
       </BaseSelect.Item>
     ));
 
@@ -77,7 +79,7 @@ export function Select<T extends string | number>({
         title={title}
       >
         {children ?? (
-          <BaseSelect.Value placeholder={placeholder}>
+          <BaseSelect.Value className={styles.label} placeholder={placeholder}>
             {selectedOption?.label}
           </BaseSelect.Value>
         )}

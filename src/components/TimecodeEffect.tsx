@@ -39,6 +39,7 @@ import {
   BiDice6,
   BiLineChart,
   BiPause,
+  BiPlus,
   BiSolidBolt,
   BiStar,
 } from 'react-icons/bi';
@@ -718,7 +719,14 @@ function SequenceEffectDetails({
             value: id,
             label: name,
           })),
-          { value: 'new', label: '+ New sequence' },
+          {
+            value: 'new',
+            label: (
+              <>
+                <BiPlus /> Add sequence
+              </>
+            ),
+          },
         ]}
       />
       <Button

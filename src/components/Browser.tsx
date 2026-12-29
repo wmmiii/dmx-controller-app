@@ -1,5 +1,7 @@
 import clsx from 'clsx';
 import { JSX } from 'react';
+
+import { selectable } from '../util/selectable';
 import styles from './Browser.module.css';
 import { EditableText } from './Input';
 import { Empty } from './fillers';
@@ -69,7 +71,7 @@ export function Browser({
                   [styles.selected]: item.selected,
                   [styles.dim]: item.dim,
                 })}
-                onClick={item.onSelect}
+                {...selectable(item.onSelect)}
               >
                 {item.renderContent ? item.renderContent(name) : name}
               </div>

@@ -76,7 +76,7 @@ function GroupEditor() {
       }))}
       listHeader={
         <Button
-          icon={<BiPlus size={18} />}
+          icon={<BiPlus />}
           onClick={() => {
             const newId = randomUint64();
             project.groups[newId.toString()] = create(TargetGroupSchema, {
@@ -86,7 +86,7 @@ function GroupEditor() {
             navigate(`/patch/groups/${newId}`);
           }}
         >
-          Add New Group
+          Add group
         </Button>
       }
       emptyPlaceholder={
@@ -174,7 +174,7 @@ function GroupEditorPane({ groupId, group, clearGroup }: GroupEditorPaneProps) {
             clearGroup();
           }}
         >
-          Delete {group.name}
+          Delete group
         </Button>
       </div>
       <VersatileContainer className={styles.members}>

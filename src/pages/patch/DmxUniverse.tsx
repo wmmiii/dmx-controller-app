@@ -290,7 +290,7 @@ function EditFixtureDialog({
     >
       <div>
         <Button icon={<BiTrash />} variant="warning" onClick={onDelete}>
-          Delete Fixture
+          Delete fixture
         </Button>
       </div>
       <label>

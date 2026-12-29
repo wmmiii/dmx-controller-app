@@ -50,7 +50,6 @@ import { listenToTick } from '../util/time';
 import { getActivePlaylistSelection } from '../wasm/engine';
 import styles from './AutopilotPage.module.css';
 
-const NEW_PLAYLIST_KEY = 'new';
 const SKIP_DURATION = 1_500n;
 
 export function AutopilotPage() {
@@ -113,39 +112,24 @@ export function AutopilotPage() {
     for (const [playlistId, playlist] of sortedEntries(project.playlists)) {
       tabs[playlistId] = {
         name: (
-          <>
-            <EditableText
-              value={playlist.name}
-              onChange={(name) => {
-                playlist.name = name;
-                save(`Change name of autopilot playlist to ${name}.`);
-              }}
-            />
-            {project.activePlaylist === BigInt(playlistId) && (
-              <>
-                &nbsp;
-                <BiTrash
-                  size="1em"
-                  onClick={(ev) => {
-                    delete project.playlists[playlistId];
-
-                    project.activePlaylist = 0n;
-                    save(`Delete autopilot playlist ${playlist.name}.`);
-                    ev.stopPropagation();
-                  }}
-                />
-              </>
-            )}
-          </>
+          <EditableText
+            value={playlist.name}
+            onChange={(name) => {
+              playlist.name = name;
+              save(`Change name of autopilot playlist to ${name}.`);
+            }}
+          />
         ),
         contents: <PlaylistBody playlist={playlist} />,
+        deleteTitle: 'Delete playlist',
+        onDelete: () => {
+          delete project.playlists[playlistId];
+
+          project.activePlaylist = 0n;
+          save(`Delete autopilot playlist ${playlist.name}.`);
+        },
       };
     }
-
-    tabs[NEW_PLAYLIST_KEY] = {
-      name: <BiPlus />,
-      contents: <></>,
-    };
 
     return tabs;
   }, [project.playlists, project.activePlaylist]);
@@ -156,16 +140,13 @@ export function AutopilotPage() {
       tabs={playlistTabs}
       selectedTab={String(project.activePlaylist)}
       setSelectedTab={(playlistId) => {
-        if (playlistId === NEW_PLAYLIST_KEY) {
-          addNewPlaylist();
-          return;
-        }
-
         const playlistName = project.playlists[playlistId].name;
         project.activePlaylist = BigInt(playlistId);
 
         save(`Select autopilot playlist ${playlistName}.`);
       }}
+      newLabel="Add playlist"
+      onNew={addNewPlaylist}
       after={
         <>
           <Spacer />
@@ -469,7 +450,7 @@ function PlaylistBody({ playlist }: PlaylistBodyProps) {
           listHeader={
             <Button
               className={styles.addButton}
-              icon={<BiPlus size={18} />}
+              icon={<BiPlus />}
               onClick={() => {
                 snapshotTransition(playlist);
                 const id = randomUint64();
@@ -515,7 +496,7 @@ function PlaylistBody({ playlist }: PlaylistBodyProps) {
         <div className={styles.palettes}>
           <Button
             className={styles.addButton}
-            icon={<BiPlus size={18} />}
+            icon={<BiPlus />}
             onClick={() => {
               snapshotTransition(playlist);
               const id = randomUint64();

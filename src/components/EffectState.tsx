@@ -535,6 +535,7 @@ function CustomChannels({ states }: CustomChannelsProps) {
       <div className={styles.fullRow}>
         <Button
           className={styles.addButton}
+          icon={<BiPlus />}
           onClick={() => {
             const newIndex = Math.max(...setChannels, 0) + 1;
             states[0].channels.push(
@@ -546,7 +547,7 @@ function CustomChannels({ states }: CustomChannelsProps) {
             save(`Add custom channel.`);
           }}
         >
-          + Add Custom DMX Channel
+          Add custom DMX channel
         </Button>
       </div>
     </>

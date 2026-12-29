@@ -1,7 +1,7 @@
 import { type FixtureState } from '@dmx-controller/proto/effect_pb';
 import { type Visualizer } from '@dmx-controller/proto/visualizer_pb';
 import { useContext, useEffect, useState } from 'react';
-import { BiChevronDown, BiChevronUp, BiX } from 'react-icons/bi';
+import { BiChevronDown, BiChevronUp, BiPlus, BiX } from 'react-icons/bi';
 
 import { ProjectContext } from '../contexts/ProjectContext';
 import { getBuiltinVisualizers } from '../system_interfaces/shader';
@@ -51,7 +51,11 @@ export function VisualizerSelect({ state }: VisualizerSelectProps) {
     <div className={styles.visualizerSelect}>
       <Select
         value=""
-        placeholder="+ Add visualizer"
+        placeholder={
+          <>
+            <BiPlus /> Add visualizer
+          </>
+        }
         onChange={handleAdd}
         options={[
           {

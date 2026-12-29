@@ -175,7 +175,7 @@ export function ControllerPage(): JSX.Element {
                       <td>{title}</td>
                       <td>
                         <IconButton
-                          title="Remove mapping"
+                          title="Delete binding"
                           variant="warning"
                           onClick={() => {
                             deleteAction(project, bindingId, channel);

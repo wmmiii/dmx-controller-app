@@ -100,7 +100,7 @@ function VisualizerEditor() {
       items={items}
       listHeader={
         <Button
-          icon={<BiPlus size={18} />}
+          icon={<BiPlus />}
           onClick={async () => {
             const id = randomUint64();
             project.visualizers[id.toString()] = create(VisualizerSchema, {
@@ -111,7 +111,7 @@ function VisualizerEditor() {
             navigate(`/patch/visualizers/${id}`);
           }}
         >
-          Add Visualizer
+          Add visualizer
         </Button>
       }
       emptyPlaceholder={
@@ -374,16 +374,12 @@ function VisualizerEditorPane({
       <div className={styles.editorColumn}>
         <div className={styles.editorHeader}>
           {!isBuiltin && (
-            <Button
-              variant="warning"
-              icon={<BiTrash size={18} />}
-              onClick={handleDelete}
-            >
-              Delete
+            <Button variant="warning" icon={<BiTrash />} onClick={handleDelete}>
+              Delete visualizer
             </Button>
           )}
           <Spacer />
-          <Button icon={<BiCopy size={18} />} onClick={handleCopy}>
+          <Button icon={<BiCopy />} onClick={handleCopy}>
             {isBuiltin ? 'Copy to Edit' : 'Copy'}
           </Button>
           {!isBuiltin && (

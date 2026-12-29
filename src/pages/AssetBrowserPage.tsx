@@ -62,7 +62,7 @@ export default function AssetBrowserPage() {
       }))}
       listHeader={
         <Button
-          icon={<BiPlus size={18} />}
+          icon={<BiPlus />}
           onClick={async () => {
             const id = await importAudioFile();
             if (id != null) {

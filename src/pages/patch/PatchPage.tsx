@@ -1,11 +1,7 @@
 import { create } from '@bufbuild/protobuf';
-import {
-  Output,
-  OutputSchema,
-  PatchSchema,
-} from '@dmx-controller/proto/output_pb';
+import { OutputSchema, PatchSchema } from '@dmx-controller/proto/output_pb';
 import { JSX, useContext, useState } from 'react';
-import { BiPlus, BiTrash } from 'react-icons/bi';
+import { BiPlus } from 'react-icons/bi';
 import {
   Navigate,
   Outlet,
@@ -37,8 +33,6 @@ import { SacnEditor } from './SacnEditor';
 import { SerialEditor } from './SerialEditor';
 import { visualizersRoutes } from './VisualizerEditor';
 import { WledEditor } from './WledEditor';
-
-const NEW_OUTPUT_KEY = 'new';
 
 export const patchRoutes = (
   <Route path="patch" element={<PatchLayout />}>
@@ -110,26 +104,31 @@ function PatchLayout(): JSX.Element {
   for (const [outputIdString, output] of sortedEntries(activePatch.outputs)) {
     tabs[outputIdString] = {
       name: (
-        <OutputTabHeader
-          output={output}
-          outputId={BigInt(outputIdString)}
-          selected={selectedTab === outputIdString}
-          onDeleted={() => navigate('/patch/groups')}
+        <EditableText
+          value={output.name}
+          onChange={(name) => {
+            output.name = name;
+            save(`Change name of output to ${name}.`);
+          }}
         />
       ),
       contents: outlet,
+      deleteTitle: 'Delete output',
+      onDelete: () => {
+        const outputId = BigInt(outputIdString);
+        deleteFromOutputTargets(project, (id) => id.output === outputId);
+        deleteDdpOutput(project, outputId);
+
+        delete activePatch.outputs[outputIdString];
+
+        navigate('/patch/groups');
+        save(`Delete output ${output.name}.`);
+      },
     };
   }
-  tabs[NEW_OUTPUT_KEY] = {
-    name: <BiPlus />,
-    contents: outlet,
-  };
 
   const setTab = (key: string) => {
     switch (key) {
-      case NEW_OUTPUT_KEY:
-        setShowNewOutputDialog(true);
-        break;
       case 'groups':
         navigate('/patch/groups');
         break;
@@ -151,6 +150,8 @@ function PatchLayout(): JSX.Element {
         selectedTab={selectedTab}
         setSelectedTab={(tab) => setTab(tab)}
         tabs={tabs}
+        newLabel="Add output"
+        onNew={() => setShowNewOutputDialog(true)}
         before={
           <div className={styles.patch}>
             <Select
@@ -176,7 +177,14 @@ function PatchLayout(): JSX.Element {
                   value: i.toString(),
                   label: p.name,
                 })),
-                { value: 'new', label: '+ Add new patch' },
+                {
+                  value: 'new',
+                  label: (
+                    <>
+                      <BiPlus /> Add patch
+                    </>
+                  ),
+                },
               ]}
             />
             <EditableText
@@ -365,49 +373,4 @@ function OutputEditor(): JSX.Element {
       );
     }
   }
-}
-
-interface OutputTabHeaderProps {
-  output: Output;
-  outputId: bigint;
-  selected: boolean;
-  onDeleted: () => void;
-}
-
-function OutputTabHeader({
-  output,
-  outputId,
-  selected,
-  onDeleted,
-}: OutputTabHeaderProps) {
-  const { project, save } = useContext(ProjectContext);
-  return (
-    <>
-      <EditableText
-        value={output.name}
-        onChange={(name) => {
-          output.name = name;
-          save(`Change name of output to ${name}.`);
-        }}
-      />
-      {selected && (
-        <>
-          &nbsp;
-          <BiTrash
-            size="1em"
-            onClick={(ev) => {
-              deleteFromOutputTargets(project, (id) => id.output === outputId);
-              deleteDdpOutput(project, outputId);
-
-              delete getActivePatch(project).outputs[outputId.toString()];
-
-              onDeleted();
-              save(`Delete output ${output.name}.`);
-              ev.stopPropagation();
-            }}
-          />
-        </>
-      )}
-    </>
-  );
 }

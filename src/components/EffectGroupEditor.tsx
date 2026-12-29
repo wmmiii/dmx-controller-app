@@ -52,7 +52,7 @@ export function EffectGroupEditor({
               />
               <Spacer />
               <IconButton
-                title="Delete Effect"
+                title="Delete effect"
                 variant="warning"
                 onClick={() => {
                   targetedEffects.splice(i, 1);
@@ -85,7 +85,7 @@ export function EffectGroupEditor({
       })}
       <div className={styles.newEffect}>
         <IconButton
-          title="Add Effect"
+          title="Add effect"
           onClick={() => {
             targetedEffects.push(createTargetedEffect());
             save('Add effect.');

@@ -33,6 +33,14 @@
   &:hover {
     border-color: var(--col-interactive-hover);
   }
+
+  .delete {
+    min-height: 0;
+    margin-left: var(--space-0-5);
+    padding: 0;
+    font-size: inherit;
+    border: none;
+  }
 }
 
 .selected {

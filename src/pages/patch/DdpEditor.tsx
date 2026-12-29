@@ -7,6 +7,7 @@ import {
   PhysicalSegment_RectangleSchema,
 } from '@dmx-controller/proto/pixel_mapping_pb';
 import React, { useContext } from 'react';
+import { BiPlus, BiTrash } from 'react-icons/bi';
 
 import { Button } from '../../components/Button';
 import { NumberInput, TextInput } from '../../components/Input';
@@ -84,13 +85,14 @@ export function DdpEditor({ outputId }: DdpEditorProps) {
             <React.Fragment key={i}>
               <h3>Segment {i + 1} </h3>
               <Button
+                icon={<BiTrash />}
                 variant="warning"
                 onClick={() => {
                   deleteDdpSegment(project, outputId, i);
                   save(`Delete segment ${i + 1} from ${output.name}.`);
                 }}
               >
-                Delete Segment {i + 1}
+                Delete segment {i + 1}
               </Button>
               <DdpSegment
                 save={(description) =>
@@ -106,6 +108,7 @@ export function DdpEditor({ outputId }: DdpEditorProps) {
       }
     >
       <Button
+        icon={<BiPlus />}
         onClick={() => {
           ddpOutput.segments.push(
             create(PhysicalSegmentSchema, {
@@ -118,7 +121,7 @@ export function DdpEditor({ outputId }: DdpEditorProps) {
           save(`Add segment to ${output.name}.`);
         }}
       >
-        + Add Segment
+        Add segment
       </Button>
       <p>Total pixels: {totalPixels}</p>
     </OutputFrame>

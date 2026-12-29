@@ -293,7 +293,7 @@ function Layers({
       </div>
       <div className={styles.newLayerRow}>
         <Button
-          icon={<BiPlus size={18} />}
+          icon={<BiPlus />}
           onClick={() => {
             layers.push(create(LayerSchema, { effects: [] }));
             save('Add layer to sequence');
