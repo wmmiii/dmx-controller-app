@@ -165,17 +165,11 @@ function FixtureDot({ dmxOutputId, f }: FixtureDotProps) {
         return;
       }
 
-      const getValue = (index: number | undefined) => {
-        if (index === undefined || index === -1) {
-          return 0;
-        } else {
-          return universe[index];
-        }
-      };
-
       // Undoes the channel's min/max mapping to get its intensity from 0 to 1.
       const getAmount = (index: number | undefined) => {
-        if (index === undefined) {
+        // Channels past the end of the universe have no value.
+        const value = index === undefined ? undefined : universe[index];
+        if (index === undefined || value === undefined) {
           return 0;
         }
         const mapping = f.mode.channels[index - f.offset + 1]?.mapping;
@@ -185,7 +179,7 @@ function FixtureDot({ dmxOutputId, f }: FixtureDotProps) {
             : { minValue: 0, maxValue: 255 };
         return minValue === maxValue
           ? 0
-          : (getValue(index) - minValue) / (maxValue - minValue);
+          : (value - minValue) / (maxValue - minValue);
       };
 
       let red = 0;
@@ -197,7 +191,7 @@ function FixtureDot({ dmxOutputId, f }: FixtureDotProps) {
         green = (getAmount(f.gIndex) + white) * 255;
         blue = (getAmount(f.bIndex) + white) * 255;
       } else if (f.wheelIndex != null) {
-        const wheelSlot = getValue(f.wheelIndex);
+        const wheelSlot = universe[f.wheelIndex];
         const mapping = f.mode.channels[f.wheelIndex - f.offset + 1].mapping
           .value as DmxFixtureDefinition_Channel_ColorWheelMapping;
         const color =

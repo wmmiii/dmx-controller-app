@@ -21,10 +21,6 @@
   border: 1px solid transparent;
   border-radius: var(--dim-border-radius);
 
-  &.warning {
-    border-color: var(--col-warning);
-  }
-
   .collision-warning {
     align-self: flex-start;
     box-sizing: border-box;
@@ -63,6 +59,18 @@
     }
   }
 
+  &.warning {
+    &,
+    &:hover {
+      border-color: var(--col-warning);
+    }
+
+    .channel-description,
+    .fixture-name {
+      color: var(--col-warning);
+    }
+  }
+
   .channel-number {
     position: absolute;
     top: var(--space-0-5);
@@ -72,13 +80,22 @@
 }
 
 .editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 60em;
-  padding: var(--space-1);
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-2);
+  align-content: start;
+  min-width: min(28em, 100vw);
+  padding: var(--space-1) var(--space-2);
 
-  button {
-    margin: 0;
+  label {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  input {
+    width: 100%;
+    max-width: none;
   }
 }

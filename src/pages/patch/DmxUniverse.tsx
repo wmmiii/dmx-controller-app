@@ -63,6 +63,7 @@ export function DmxUniverse({
   interface ChannelInfo {
     fixtureName: string;
     type: string;
+    overflows: boolean;
     startChannel: DraggableDmxFixture | undefined;
   }
 
@@ -89,12 +90,16 @@ export function DmxUniverse({
         continue;
       }
 
+      const overflows =
+        fixture.channelOffset + mode.numChannels > channels.length;
+
       for (let c = 0; c < mode.numChannels; ++c) {
         const channel = mode.channels[c + 1];
 
         channels[c + fixture.channelOffset]?.push({
           fixtureName: fixture.name,
           type: channel?.type,
+          overflows,
           startChannel:
             c === 0
               ? {
@@ -132,7 +137,7 @@ export function DmxUniverse({
                   <div
                     key={i}
                     className={styles.channelDescription}
-                    title={`${ci.fixtureName}: ${ci.type || 'unset'}`}
+                    title={`${ci.fixtureName}: ${ci.type || 'unset'}${ci.overflows ? ' (fixture extends past the last channel)' : ''}`}
                   >
                     <div className={styles.fixtureName}>{ci.fixtureName}:</div>
                     <div className={styles.channelType}>
@@ -150,7 +155,8 @@ export function DmxUniverse({
               key={i}
               className={clsx(styles.channel, {
                 [styles.startChannel]: fixtureStartCi,
-                [styles.warning]: ciArray.length > 1,
+                [styles.warning]:
+                  ciArray.length > 1 || ciArray.some((ci) => ci.overflows),
               })}
               id={fixtureStartCi?.startChannel?.id}
               element={fixtureStartCi?.startChannel}
@@ -276,6 +282,7 @@ function EditFixtureDialog({
       ],
     [project, fixture],
   );
+  const mode = definition?.modes[fixture.fixtureMode];
 
   return (
     <Modal
@@ -283,16 +290,16 @@ function EditFixtureDialog({
       onClose={close}
       bodyClass={styles.editor}
       footer={
-        <Button onClick={close} variant="primary">
-          Done
-        </Button>
+        <>
+          <Button icon={<BiTrash />} variant="warning" onClick={onDelete}>
+            Delete fixture
+          </Button>
+          <Button onClick={close} variant="primary">
+            Done
+          </Button>
+        </>
       }
     >
-      <div>
-        <Button icon={<BiTrash />} variant="warning" onClick={onDelete}>
-          Delete fixture
-        </Button>
-      </div>
       <label>
         <span>Name</span>
         <TextInput
@@ -304,9 +311,14 @@ function EditFixtureDialog({
         />
       </label>
       <label>
-        <span>Profile</span>
+        <span>
+          Profile{' '}
+          {!definition && (
+            <Warning title="Fixture does not have profile set!" />
+          )}
+        </span>
         <Select
-          value={fixture.fixtureDefinitionId.toString()}
+          value={definition ? fixture.fixtureDefinitionId.toString() : ''}
           onChange={(value) => {
             fixture.fixtureDefinitionId = BigInt(value);
             fixture.fixtureMode =
@@ -333,8 +345,17 @@ function EditFixtureDialog({
             })),
           ]}
         />
+      </label>
+      <label>
+        <span>
+          Mode{' '}
+          {definition && !mode && (
+            <Warning title="Fixture does not have mode set!" />
+          )}
+        </span>
         <Select
-          value={fixture.fixtureMode}
+          value={mode ? fixture.fixtureMode : ''}
+          disabled={!definition}
           onChange={(value) => {
             fixture.fixtureMode = value;
             let modeName = '<unset>';
@@ -344,24 +365,16 @@ function EditFixtureDialog({
                   fixture.fixtureDefinitionId.toString()
                 ].modes[fixture.fixtureMode].name;
             }
-            save(`Change fixture profile for ${fixture.name} to ${modeName}`);
+            save(`Change fixture mode for ${fixture.name} to ${modeName}`);
           }}
           options={[
             { value: '', label: '<unset>', disabled: true },
-            ...sortedEntries(
-              project.fixtureDefinitions!.dmxFixtureDefinitions[
-                fixture.fixtureDefinitionId.toString()
-              ]?.modes || {},
-            ).map(([id, mode]) => ({
+            ...sortedEntries(definition?.modes ?? {}).map(([id, mode]) => ({
               value: id,
               label: mode.name,
             })),
           ]}
         />
-        {(fixture.fixtureDefinitionId.toString() == '' ||
-          fixture.fixtureMode == '') && (
-          <Warning title="Fixture does not have profile set!" />
-        )}
       </label>
       <label>
         <span>Channel</span>
@@ -378,28 +391,25 @@ function EditFixtureDialog({
           }}
         />
       </label>
-      {definition != null &&
-        ANGLE_CHANNELS.filter((t) =>
-          Object.values(
-            definition.modes[fixture.fixtureMode]?.channels ?? {},
-          ).some((c) => c.type === t),
-        ).map((t, i) => (
-          <label key={i}>
-            <span>{t.charAt(0).toUpperCase() + t.slice(1)} Offset</span>
-            <NumberInput
-              mode="degree"
-              value={fixture.channelOffsets[t] || 0}
-              onChange={(v) => {
-                fixture.channelOffsets[t] = v;
-                update();
-              }}
-              onFinalize={(v) => {
-                fixture.channelOffsets[t] = v;
-                save(`Change ${t} offset of ${fixture.name} to ${v}.`);
-              }}
-            />
-          </label>
-        ))}
+      {ANGLE_CHANNELS.filter((t) =>
+        Object.values(mode?.channels ?? {}).some((c) => c.type === t),
+      ).map((t) => (
+        <label key={t}>
+          <span>{t.charAt(0).toUpperCase() + t.slice(1)} offset</span>
+          <NumberInput
+            mode="degree"
+            value={fixture.channelOffsets[t] || 0}
+            onChange={(v) => {
+              fixture.channelOffsets[t] = v;
+              update();
+            }}
+            onFinalize={(v) => {
+              fixture.channelOffsets[t] = v;
+              save(`Change ${t} offset of ${fixture.name} to ${v}.`);
+            }}
+          />
+        </label>
+      ))}
     </Modal>
   );
 }
