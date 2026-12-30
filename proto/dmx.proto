@@ -11,6 +11,15 @@ message DmxFixtureDefinition {
     int32 fast_strobe = 3;
   }
 
+  message Pattern {
+    message Channels {
+      map<uint32, uint32> channel_values = 1;
+    }
+
+    string name = 1;
+    map<string, Channels> mode_channels = 2;
+  }
+
   message Mode {
     string name = 1;
     uint32 num_channels = 2;
@@ -50,6 +59,10 @@ message DmxFixtureDefinition {
       repeated ColorWheelColor colors = 1;
     }
 
+    message PatternMapping {
+
+    }
+
     string type = 1;
 
     /* Default value to output for this channel. */
@@ -59,6 +72,7 @@ message DmxFixtureDefinition {
       AngleMapping angle_mapping = 8;
       AmountMapping amount_mapping = 9;
       ColorWheelMapping color_wheel_mapping = 10;
+      PatternMapping pattern_mapping = 11;
     }
 
     reserved 6; // uint32 deprecated_min_value = 6 [ deprecated = true ];
@@ -72,6 +86,7 @@ message DmxFixtureDefinition {
   string name = 1;
   string manufacturer = 2;
   map<string, Mode> modes = 6;
+  map<uint64, Pattern> patterns = 7;
 
   uint32 num_channels = 4 [deprecated = true];
   map<uint32, Channel> channels = 3 [deprecated = true];

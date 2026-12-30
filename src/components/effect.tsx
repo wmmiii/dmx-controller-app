@@ -7,7 +7,7 @@ import {
   BiSolidBolt,
   BiSun,
 } from 'react-icons/bi';
-import { MdSpeed } from 'react-icons/md';
+import { MdLocalFlorist, MdSpeed } from 'react-icons/md';
 
 import { PaletteContext } from '../contexts/PaletteContext';
 import { ProjectContext } from '../contexts/ProjectContext';
@@ -60,6 +60,9 @@ export function EffectIcons({ effects, className }: EffectIconsProps) {
         break;
       case 'wledEffect':
         icons.add(IconWled);
+        break;
+      case 'patternIds':
+        icons.add(MdLocalFlorist);
         break;
     }
   }

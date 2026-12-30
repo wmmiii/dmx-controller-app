@@ -20,6 +20,7 @@ const DEBOUNCE_MS = 300;
 interface TextInputProps {
   className?: string;
   title?: string;
+  autoFocus?: boolean;
   value: string;
   onChange: (value: string) => void;
 }
@@ -27,6 +28,7 @@ interface TextInputProps {
 export function TextInput({
   className,
   title,
+  autoFocus,
   value,
   onChange,
 }: TextInputProps): JSX.Element {
@@ -34,6 +36,13 @@ export function TextInput({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setInput(String(value)), [value]);
+
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, []);
 
   const flushValue = () => {
     if (input !== value) {
@@ -182,6 +191,7 @@ export type NumberInputMode =
   | 'degree'
   | 'dmx'
   | 'dmx_channel'
+  | 'fine_dmx'
   | 'float'
   | 'integer'
   | 'milliseconds'
@@ -195,7 +205,8 @@ export interface NumberInputProps {
   disabled?: boolean;
   mode?: NumberInputMode;
   normalized?: boolean;
-  value: number;
+  value: number | undefined;
+  unsetValue?: number;
   onFinalize: (value: number) => void;
   onChange?: (value: number) => void;
 }
@@ -267,6 +278,14 @@ function getNumberDisplayConfig(
         integer: true,
         indicator: '@',
       };
+    case 'fine_dmx':
+      return {
+        min: 0,
+        max: 255,
+        step: 1,
+        integer: true,
+        indicator: '@',
+      };
     case 'float':
       return {
         min: -1024,
@@ -327,6 +346,7 @@ export function NumberInput({
   mode,
   normalized: normalizedProp,
   value,
+  unsetValue,
   onChange,
   onFinalize,
 }: NumberInputProps): JSX.Element {
@@ -343,7 +363,10 @@ export function NumberInput({
   );
 
   const mapToDisplay = useCallback(
-    (v: number) => {
+    (v: number | undefined) => {
+      if (v === undefined) {
+        return '';
+      }
       let mapped: number;
       if (normalized) {
         mapped = v * (max - min) + min;
@@ -373,10 +396,14 @@ export function NumberInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [input, setInput] = useState(String(mapToDisplay(value)));
+  const [input, setInput] = useState(mapToDisplay(value));
 
   // Set from the first keystroke until the edit is committed or reverted.
-  const editRef = useRef<{ original: number; previewed: boolean } | null>(null);
+  const editRef = useRef<{
+    original: number | undefined;
+    previewed: boolean;
+  } | null>(null);
+  const isArrowKeyRef = useRef(false);
 
   const onChangeRef = useRef(onChange);
   useEffect(() => {
@@ -401,30 +428,35 @@ export function NumberInput({
     };
   }, []);
 
-  const cancelScheduledChange = () => {
+  const cancelScheduledPreview = () => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
   };
 
-  const scheduleOnChange = (internal: number) => {
+  const preview = (internal: number) => {
+    if (editRef.current) {
+      editRef.current.previewed = true;
+    }
+    onChangeRef.current?.(internal);
+  };
+
+  const schedulePreview = (internal: number) => {
     debounceTimerRef.current = setTimeout(() => {
       debounceTimerRef.current = null;
-      if (editRef.current) {
-        editRef.current.previewed = true;
-      }
-      onChangeRef.current?.(internal);
+      preview(internal);
     }, DEBOUNCE_MS);
   };
 
   const revertEdit = () => {
-    cancelScheduledChange();
+    cancelScheduledPreview();
     const edit = editRef.current;
     editRef.current = null;
     setInput(mapToDisplay(edit?.original ?? value));
-    if (edit?.previewed) {
-      onChange?.(edit.original);
+    const reverted = edit?.original ?? unsetValue;
+    if (edit?.previewed && reverted !== undefined) {
+      onChange?.(reverted);
     }
   };
 
@@ -434,7 +466,11 @@ export function NumberInput({
       type="number"
       className={clsx(
         className,
-        { [styles.parseError]: isNaN(parseDisplay(input)) },
+        {
+          [styles.parseError]:
+            !(value === undefined && input === '') &&
+            isNaN(parseDisplay(input)),
+        },
         styles.numberInput,
         styles.input,
       )}
@@ -444,6 +480,7 @@ export function NumberInput({
       max={max}
       step={step}
       onKeyDown={(e) => {
+        isArrowKeyRef.current = e.code === 'ArrowUp' || e.code === 'ArrowDown';
         switch (e.code) {
           case 'Enter':
             inputRef.current?.blur();
@@ -459,10 +496,16 @@ export function NumberInput({
         const newInput = (e.target as HTMLInputElement).value;
         setInput(newInput);
         editRef.current ??= { original: value, previewed: false };
-        cancelScheduledChange();
+        cancelScheduledPreview();
         const parsed = parseDisplay(newInput);
-        if (!isNaN(parsed)) {
-          scheduleOnChange(parsed);
+        if (isNaN(parsed)) {
+          return;
+        }
+        // Typing waits for the whole number, but each arrow step is complete.
+        if (isArrowKeyRef.current) {
+          preview(parsed);
+        } else {
+          schedulePreview(parsed);
         }
       }}
       onBlur={() => {
@@ -479,7 +522,7 @@ export function NumberInput({
         // Callers may apply the value in onChange and only save in onFinalize,
         // so a change still waiting on the debounce has to be delivered first.
         if (debounceTimerRef.current) {
-          cancelScheduledChange();
+          cancelScheduledPreview();
           onChange?.(parsed);
         }
         editRef.current = null;

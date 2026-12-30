@@ -31,6 +31,9 @@ const COLOR_CHANNEL_DESCRIPTIONS: {
 } as const;
 export const COLOR_CHANNELS = Object.keys(COLOR_CHANNEL_DESCRIPTIONS);
 export type ColorChannel = (typeof COLOR_CHANNELS)[number];
+export function isColorChannel(type: string): type is ColorChannel {
+  return COLOR_CHANNELS.includes(type);
+}
 
 const ANGLE_CHANNEL_DESCRIPTIONS: Map<keyof FixtureState, ChannelDescription> =
   new Map();

@@ -23,6 +23,7 @@ import { colorToHex } from '../util/colorUtil';
 
 import { Button, IconButton } from './Button';
 import { ColorPicker } from './ColorPicker';
+import { Combobox } from './Combobox';
 import styles from './EffectState.module.css';
 import { NumberInput, NumberInputMode } from './Input';
 import { Select } from './Select';
@@ -37,12 +38,14 @@ interface EffectStateProps {
     state: FixtureStateProto;
   }>;
   availableChannels: ChannelTypes[];
+  availablePatterns: { [patternId: string]: string };
   isDisplay?: boolean;
 }
 
 export function EffectState({
   states,
   availableChannels,
+  availablePatterns,
   isDisplay,
 }: EffectStateProps): JSX.Element {
   const { save, update } = useContext(ProjectContext);
@@ -153,6 +156,18 @@ export function EffectState({
             }))}
           />
         ),
+      )}
+      {availableChannels.length > 0 && (
+        <>
+          <span>Gobos/Patterns</span>
+          {states.map((s, i) => (
+            <PatternSelect
+              key={i}
+              state={s.state}
+              availablePatterns={availablePatterns}
+            />
+          ))}
+        </>
       )}
       {isDisplay && (
         <>
@@ -551,5 +566,60 @@ function CustomChannels({ states }: CustomChannelsProps) {
         </Button>
       </div>
     </>
+  );
+}
+
+interface PatternSelectProps {
+  state: FixtureStateProto;
+  availablePatterns: { [patternId: string]: string };
+}
+
+function PatternSelect({ state, availablePatterns }: PatternSelectProps) {
+  const { save } = useContext(ProjectContext);
+
+  const getName = (id: bigint) => availablePatterns[id.toString()] ?? `#${id}`;
+
+  return (
+    <div className={styles.patternSelect}>
+      {[...state.patternIds, undefined].map((selected, index) => {
+        const options = Object.entries(availablePatterns)
+          .map(([id, name]) => ({ value: BigInt(id), label: name }))
+          .filter(
+            ({ value }) =>
+              value === selected || !state.patternIds.includes(value),
+          )
+          .sort((a, b) => a.label.localeCompare(b.label));
+
+        // Add pattern even if it is no longer available.
+        if (
+          selected !== undefined &&
+          !(selected.toString() in availablePatterns)
+        ) {
+          options.unshift({ value: selected, label: getName(selected) });
+        }
+
+        return (
+          <Combobox
+            // Remounts on change so typed text never carries over to another pattern.
+            key={selected?.toString() ?? `unset-${index}`}
+            placeholder="<Unset>"
+            value={selected}
+            onChange={(value) => {
+              if (value !== undefined) {
+                state.patternIds[index] = value;
+                save(`Set pattern ${getName(value)} on effect.`);
+              } else if (selected !== undefined) {
+                state.patternIds = state.patternIds.filter(
+                  (id) => id !== selected,
+                );
+                save(`Remove pattern ${getName(selected)} from effect.`);
+              }
+            }}
+            options={options}
+            equals={(a, b) => a === b}
+          />
+        );
+      })}
+    </div>
   );
 }

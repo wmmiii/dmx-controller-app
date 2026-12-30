@@ -181,4 +181,8 @@ function getStateSummary(
   if (state.visualizerIds.length !== 0) {
     summary.values.add('visualizerIds');
   }
+
+  if (state.patternIds.length !== 0) {
+    summary.values.add('patternIds');
+  }
 }

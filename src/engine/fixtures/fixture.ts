@@ -15,7 +15,8 @@ import {
 } from '../channel';
 import { getAllFixtures } from '../group';
 
-import { getDmxFixtureChannels } from './dmxDevices';
+import { getDmxFixtureChannels, getDmxFixturePatterns } from './dmxDevices';
+import { GROUP_ALL_ID } from './writableDevice';
 
 export function getAvailableChannels(
   target: OutputTarget | undefined,
@@ -75,6 +76,50 @@ export function getAvailableChannels(
   return Array.from(channels).sort(
     (a, b) => ALL_CHANNELS.indexOf(a) - ALL_CHANNELS.indexOf(b),
   );
+}
+
+export function getAvailablePatterns(
+  target: OutputTarget | undefined,
+  project: Project,
+): { [patternId: string]: string } {
+  let fixtureIds: QualifiedFixtureId[];
+  switch (target?.output.case) {
+    case 'fixtures':
+      fixtureIds = target.output.value.fixtureIds.filter(
+        (id) => id.patch === project.activePatch,
+      );
+      break;
+    case 'group':
+      fixtureIds = getAllFixtures(project, target.output.value);
+      break;
+    case 'display':
+      return {};
+    case undefined:
+      fixtureIds = getAllFixtures(project, GROUP_ALL_ID);
+      break;
+  }
+
+  const patterns: { [patternId: string]: string } = {};
+  for (const fixtureId of fixtureIds) {
+    const { output } = getOutput(project, fixtureId.output);
+    switch (output.case) {
+      case 'sacnDmxOutput':
+      case 'artnetDmxOutput':
+      case 'serialDmxOutput':
+        Object.assign(
+          patterns,
+          getDmxFixturePatterns(project, output.value, fixtureId.fixture),
+        );
+        break;
+      case 'wledOutput':
+      case 'ddpOutput':
+        // Only DMX fixtures have patterns.
+        break;
+      default:
+        throw Error('Tried to get patterns of unknown output type!');
+    }
+  }
+  return patterns;
 }
 
 export function deleteFixture(project: Project, fixtureId: QualifiedFixtureId) {

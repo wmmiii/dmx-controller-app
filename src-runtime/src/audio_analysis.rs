@@ -38,8 +38,8 @@ const OVERALL_NOISE_SWING_DB: f32 = 4.0;
 const NOISE_FADE_DB: f32 = 3.0;
 /// Below this a muted or disconnected microphone would have its last bit of noise
 /// amplified, and pauses would be learned as part of the music.
-const GATE_OPEN_RMS: f32 = 0.0005;
-const GATE_CLOSE_RMS: f32 = 0.0003;
+const GATE_OPEN_RMS: f32 = 0.0003;
+const GATE_CLOSE_RMS: f32 = 0.002;
 const SILENCE_DB: f32 = -120.0;
 
 const ONSET_BANDS: usize = 24;

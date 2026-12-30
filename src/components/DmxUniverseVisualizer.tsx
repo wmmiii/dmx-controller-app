@@ -1,7 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { ColorSchema } from '@dmx-controller/proto/color_pb';
 import {
-  DmxFixtureDefinition_Channel_AmountMapping,
   DmxFixtureDefinition_Channel_ColorWheelMapping,
   DmxFixtureDefinition_Mode,
 } from '@dmx-controller/proto/dmx_pb';
@@ -174,17 +173,29 @@ function FixtureDot({ dmxOutputId, f }: FixtureDotProps) {
         }
       };
 
+      // Undoes the channel's min/max mapping to get its intensity from 0 to 1.
+      const getAmount = (index: number | undefined) => {
+        if (index === undefined) {
+          return 0;
+        }
+        const mapping = f.mode.channels[index - f.offset + 1]?.mapping;
+        const { minValue, maxValue } =
+          mapping?.case === 'amountMapping'
+            ? mapping.value
+            : { minValue: 0, maxValue: 255 };
+        return minValue === maxValue
+          ? 0
+          : (getValue(index) - minValue) / (maxValue - minValue);
+      };
+
       let red = 0;
       let green = 0;
       let blue = 0;
       if (f.rIndex != null) {
-        const redRaw = getValue(f.rIndex);
-        const greenRaw = getValue(f.gIndex);
-        const blueRaw = getValue(f.bIndex);
-        const whiteRaw = getValue(f.wIndex);
-        red = redRaw + whiteRaw;
-        green = greenRaw + whiteRaw;
-        blue = blueRaw + whiteRaw;
+        const white = getAmount(f.wIndex);
+        red = (getAmount(f.rIndex) + white) * 255;
+        green = (getAmount(f.gIndex) + white) * 255;
+        blue = (getAmount(f.bIndex) + white) * 255;
       } else if (f.wheelIndex != null) {
         const wheelSlot = getValue(f.wheelIndex);
         const mapping = f.mode.channels[f.wheelIndex - f.offset + 1].mapping
@@ -198,16 +209,10 @@ function FixtureDot({ dmxOutputId, f }: FixtureDotProps) {
       }
 
       if (f.dimmerIndex != null) {
-        const dimmerValue = getValue(f.dimmerIndex);
-        const dimmerChannel = Object.values(f.mode.channels).find(
-          (c) => c.type === 'dimmer',
-        )?.mapping.value as DmxFixtureDefinition_Channel_AmountMapping;
-        const mappedDimmerValue =
-          (dimmerValue - dimmerChannel.minValue) /
-          (dimmerChannel.maxValue - dimmerChannel.minValue);
-        red *= mappedDimmerValue;
-        green *= mappedDimmerValue;
-        blue *= mappedDimmerValue;
+        const dimmer = getAmount(f.dimmerIndex);
+        red *= dimmer;
+        green *= dimmer;
+        blue *= dimmer;
       }
 
       Object.assign(

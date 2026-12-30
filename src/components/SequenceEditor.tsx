@@ -25,6 +25,9 @@ import {
   snapPointsMs,
 } from '../util/timecodeUtils';
 
+import { OutputTargetSchema } from '@dmx-controller/proto/output_pb';
+import { getAvailablePatterns } from '../engine/fixtures/fixture';
+import { GROUP_ALL_ID } from '../engine/fixtures/writableDevice';
 import { Button, IconButton } from './Button';
 import { NumberInput, TextInput } from './Input';
 import styles from './SequenceEditor.module.css';
@@ -203,6 +206,12 @@ export function SequenceEditor({
             className={styles.effectDetails}
             effect={selectedEffect.effect!}
             showPhase={true}
+            availablePatterns={getAvailablePatterns(
+              create(OutputTargetSchema, {
+                output: { case: 'group', value: GROUP_ALL_ID },
+              }),
+              project,
+            )}
             availableChannels={ALL_CHANNELS}
           />
         ) : (

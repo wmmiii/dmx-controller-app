@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 use std::vec;
 
 use crate::proto::dmx_fixture_definition::Mode;
+use crate::proto::dmx_fixture_definition::channel::Mapping;
+use crate::proto::dmx_fixture_definition::pattern;
 use crate::proto::{Color, ColorPalette, DmxFixtureDefinition, PhysicalDmxFixture};
 use crate::render::render_target::RenderTarget;
 
@@ -110,24 +112,29 @@ impl<'a> DmxRenderTarget<'a> {
     }
 
     fn get_non_interpolated_indices(&self) -> Vec<u16> {
-        self.non_interpolated_indices.get_or_init(|| {
-            let mut indices: Vec<u16> = Vec::new();
-            for (fixture_id, fixture) in self.fixtures {
-                let Some(mode) = self.get_fixture_mode(*fixture_id) else {
-                    continue;
-                };
+        self.non_interpolated_indices
+            .get_or_init(|| {
+                let mut indices: Vec<u16> = Vec::new();
+                for (fixture_id, fixture) in self.fixtures {
+                    let Some(mode) = self.get_fixture_mode(*fixture_id) else {
+                        continue;
+                    };
 
-                for (index, channel) in &mode.channels {
-                    if let Some(crate::proto::dmx_fixture_definition::channel::Mapping::ColorWheelMapping(_)) = channel.mapping {
-                        indices.extend(
-                            universe_index(*index, fixture.channel_offset)
-                                .and_then(|i| u16::try_from(i).ok()),
-                        );
+                    for (index, channel) in &mode.channels {
+                        if matches!(
+                            channel.mapping,
+                            Some(Mapping::ColorWheelMapping(_) | Mapping::PatternMapping(_))
+                        ) {
+                            indices.extend(
+                                universe_index(*index, fixture.channel_offset)
+                                    .and_then(|i| u16::try_from(i).ok()),
+                            );
+                        }
                     }
                 }
-            }
-            indices
-        }).clone()
+                indices
+            })
+            .clone()
     }
 
     fn compute_color_channel_updates(
@@ -158,31 +165,46 @@ impl<'a> DmxRenderTarget<'a> {
             .filter_map(|(index, channel)| {
                 let channel_index = (index + fixture_offset) as usize;
 
-                match channel.r#type.as_str() {
-                    "red" => Some((channel_index, red)),
-                    "green" => Some((channel_index, green)),
-                    "blue" => Some((channel_index, blue)),
-                    "white" => Some((channel_index, white)),
+                let value = match channel.r#type.as_str() {
+                    "red" => red,
+                    "green" => green,
+                    "blue" => blue,
+                    "white" => white,
                     "color_wheel" => {
-                        match &channel.mapping {
-                            Some(crate::proto::dmx_fixture_definition::channel::Mapping::ColorWheelMapping(color_wheel_mapping)) => {
-                                let mut min_dist = f64::MAX;
-                                let mut update = None;
-                                for c in &color_wheel_mapping.colors {
-                                    let color = c.color?;
-                                    let dist = (color.red - red).powf(2.0) + (color.green - green).powf(2.0) + (color.blue - blue).powf(2.0);
-                                    if dist < min_dist {
-                                        min_dist = dist;
-                                        update = Some((channel_index, f64::from(c.value) / 255.0));
-                                    }
-                                }
-                                update
-                            },
-                            _ => None,
+                        let Some(Mapping::ColorWheelMapping(color_wheel_mapping)) =
+                            &channel.mapping
+                        else {
+                            return None;
+                        };
+                        let mut min_dist = f64::MAX;
+                        let mut update = None;
+                        for c in &color_wheel_mapping.colors {
+                            let color = c.color?;
+                            let dist = (color.red - red).powf(2.0)
+                                + (color.green - green).powf(2.0)
+                                + (color.blue - blue).powf(2.0);
+                            if dist < min_dist {
+                                min_dist = dist;
+                                update = Some((channel_index, f64::from(c.value) / 255.0));
+                            }
                         }
+                        return update;
                     }
-                    _ => None,
-                }
+                    _ => return None,
+                };
+
+                let value = value.clamp(0.0, 1.0);
+
+                let mapped_value = match &channel.mapping {
+                    Some(Mapping::AmountMapping(mapping)) => {
+                        let min = f64::from(mapping.min_value) / 255.0;
+                        let max = f64::from(mapping.max_value) / 255.0;
+                        min + value * (max - min)
+                    }
+                    _ => value,
+                };
+
+                Some((channel_index, mapped_value))
             })
             .collect()
     }
@@ -244,6 +266,21 @@ impl<'a> DmxRenderTarget<'a> {
             .collect()
     }
 
+    fn compute_pattern_channel_updates(
+        fixture_offset: u32,
+        mode: &Mode,
+        pattern_channels: &pattern::Channels,
+    ) -> Vec<(usize, f64)> {
+        mode.channels
+            .iter()
+            .filter(|(_, channel)| matches!(channel.mapping, Some(Mapping::PatternMapping(_))))
+            .filter_map(|(index, _)| {
+                let value = pattern_channels.channel_values.get(index)?;
+                Some(((index + fixture_offset) as usize, f64::from(*value) / 255.0))
+            })
+            .collect()
+    }
+
     fn apply_updates(&mut self, updates: Vec<(usize, f64)>) {
         for (channel_index, val) in updates {
             if let Some(channel) = channel_index
@@ -267,7 +304,11 @@ impl<'a> RenderTarget<DmxRenderTarget<'a>> for DmxRenderTarget<'a> {
             return;
         };
 
-        let Some(mode) = self.get_fixture_mode(qualified_fixture_id.fixture) else {
+        let Some(definition) = self.fixture_definitions.get(&fixture.fixture_definition_id) else {
+            return;
+        };
+
+        let Some(mode) = definition.modes.get(&fixture.fixture_mode) else {
             return;
         };
 
@@ -279,6 +320,20 @@ impl<'a> RenderTarget<DmxRenderTarget<'a>> for DmxRenderTarget<'a> {
                 mode,
                 color,
             ));
+        }
+
+        for pattern_id in &state.pattern_ids {
+            if let Some(pattern_channels) = definition
+                .patterns
+                .get(pattern_id)
+                .and_then(|pattern| pattern.mode_channels.get(&fixture.fixture_mode))
+            {
+                all_updates.extend(Self::compute_pattern_channel_updates(
+                    fixture.channel_offset,
+                    mode,
+                    pattern_channels,
+                ));
+            }
         }
 
         apply_channel_updates!(
@@ -311,7 +366,7 @@ impl<'a> RenderTarget<DmxRenderTarget<'a>> for DmxRenderTarget<'a> {
         all_updates.extend(channels);
 
         // Calculate color channels while holding immutable borrow.
-        let color_channels_for_dimmer: Vec<usize> = {
+        let color_channels_for_dimmer: Vec<(usize, f64)> = {
             let has_dimmer = mode.channels.iter().any(|(_, c)| c.r#type == "dimmer");
             if has_dimmer {
                 vec![]
@@ -321,7 +376,16 @@ impl<'a> RenderTarget<DmxRenderTarget<'a>> for DmxRenderTarget<'a> {
                     .filter(|(_, c)| {
                         matches!(c.r#type.as_str(), "red" | "green" | "blue" | "white")
                     })
-                    .filter_map(|(idx, _)| universe_index(*idx, fixture.channel_offset))
+                    .filter_map(|(idx, channel)| {
+                        let index = universe_index(*idx, fixture.channel_offset)?;
+                        let off_value = match &channel.mapping {
+                            Some(Mapping::AmountMapping(mapping)) => {
+                                f64::from(mapping.min_value) / 255.0
+                            }
+                            _ => 0.0,
+                        };
+                        Some((index, off_value))
+                    })
                     .collect()
             }
         };
@@ -330,8 +394,9 @@ impl<'a> RenderTarget<DmxRenderTarget<'a>> for DmxRenderTarget<'a> {
 
         // Apply virtual dimmer,
         if let Some(dimmer) = state.dimmer {
-            for channel_index in color_channels_for_dimmer {
-                self.universe[channel_index] *= dimmer;
+            for (channel_index, off_value) in color_channels_for_dimmer {
+                let value = &mut self.universe[channel_index];
+                *value = off_value + (*value - off_value) * dimmer;
             }
         }
     }
@@ -373,7 +438,6 @@ impl<'a> RenderTarget<DmxRenderTarget<'a>> for DmxRenderTarget<'a> {
 mod tests {
     use super::*;
     use crate::proto::dmx_fixture_definition::Channel;
-    use crate::proto::dmx_fixture_definition::channel::Mapping;
     use crate::proto::{FixtureState, PhysicalDmxFixture, QualifiedFixtureId, SerialDmxOutput};
     use std::collections::HashMap;
 
@@ -432,6 +496,215 @@ mod tests {
             channel_values: vec![40, 50, 60],
         });
         assert_eq!(target.get_universe()[511], 40);
+    }
+
+    #[test]
+    fn color_channels_respect_inverted_amount_mapping() {
+        let channel = |r#type: &str| Channel {
+            r#type: r#type.to_string(),
+            default_value: 255,
+            mapping: Some(Mapping::AmountMapping(
+                crate::proto::dmx_fixture_definition::channel::AmountMapping {
+                    min_value: 255,
+                    max_value: 0,
+                },
+            )),
+            ..Default::default()
+        };
+        let mode = Mode {
+            channels: HashMap::from([
+                (1, channel("red")),
+                (2, channel("green")),
+                (3, channel("blue")),
+            ]),
+            ..Default::default()
+        };
+        let definitions = HashMap::from([(
+            1,
+            DmxFixtureDefinition {
+                modes: HashMap::from([("mode".to_string(), mode)]),
+                ..Default::default()
+            },
+        )]);
+        let fixtures = HashMap::from([(
+            100,
+            PhysicalDmxFixture {
+                fixture_definition_id: 1,
+                fixture_mode: "mode".to_string(),
+                ..Default::default()
+            },
+        )]);
+        let render = |dimmer| {
+            let mut target = DmxRenderTarget::new(&fixtures, &definitions);
+            target.apply_state(
+                &QualifiedFixtureId {
+                    patch: 0,
+                    output: 0,
+                    fixture: 100,
+                },
+                &FixtureState {
+                    light_color: Some(crate::proto::fixture_state::LightColor::Color(Color {
+                        red: 1.0,
+                        green: 0.0,
+                        blue: 0.5,
+                        white: None,
+                    })),
+                    dimmer,
+                    ..Default::default()
+                },
+                &ColorPalette::default(),
+            );
+            target.get_universe()[..3].to_vec()
+        };
+
+        assert_eq!(render(None), [0, 255, 127]);
+        assert_eq!(render(Some(0.5)), [127, 255, 191]);
+        assert_eq!(render(Some(0.0)), [255, 255, 255]);
+    }
+
+    #[test]
+    fn colors_past_full_are_clamped_before_the_virtual_dimmer() {
+        let render = |mapping: Option<Mapping>| {
+            let mode = Mode {
+                channels: HashMap::from([(
+                    1,
+                    Channel {
+                        r#type: "red".to_string(),
+                        mapping,
+                        ..Default::default()
+                    },
+                )]),
+                ..Default::default()
+            };
+            let definitions = HashMap::from([(
+                1,
+                DmxFixtureDefinition {
+                    modes: HashMap::from([("mode".to_string(), mode)]),
+                    ..Default::default()
+                },
+            )]);
+            let fixtures = HashMap::from([(
+                100,
+                PhysicalDmxFixture {
+                    fixture_definition_id: 1,
+                    fixture_mode: "mode".to_string(),
+                    ..Default::default()
+                },
+            )]);
+            let mut target = DmxRenderTarget::new(&fixtures, &definitions);
+            target.apply_state(
+                &QualifiedFixtureId {
+                    patch: 0,
+                    output: 0,
+                    fixture: 100,
+                },
+                &FixtureState {
+                    light_color: Some(crate::proto::fixture_state::LightColor::Color(Color {
+                        red: 1.0,
+                        green: 0.0,
+                        blue: 0.0,
+                        white: Some(1.0),
+                    })),
+                    dimmer: Some(0.5),
+                    ..Default::default()
+                },
+                &ColorPalette::default(),
+            );
+            target.get_universe()[0]
+        };
+        let full_range = Mapping::AmountMapping(
+            crate::proto::dmx_fixture_definition::channel::AmountMapping {
+                min_value: 0,
+                max_value: 255,
+            },
+        );
+
+        assert_eq!(render(None), 127);
+        assert_eq!(render(Some(full_range)), 127);
+    }
+
+    #[test]
+    fn patterns_only_write_to_pattern_channels() {
+        use crate::proto::dmx_fixture_definition::Pattern;
+        use crate::proto::dmx_fixture_definition::channel::{AmountMapping, PatternMapping};
+
+        const PATTERN_ID: u64 = 7;
+        const OTHER_MODE_PATTERN_ID: u64 = 8;
+        const UNKNOWN_PATTERN_ID: u64 = 9;
+
+        let channel = |r#type: &str, mapping| Channel {
+            r#type: r#type.to_string(),
+            default_value: 10,
+            mapping: Some(mapping),
+        };
+        let mode = Mode {
+            channels: HashMap::from([
+                (
+                    1,
+                    channel("pattern", Mapping::PatternMapping(PatternMapping {})),
+                ),
+                (
+                    2,
+                    channel(
+                        "dimmer",
+                        Mapping::AmountMapping(AmountMapping {
+                            min_value: 0,
+                            max_value: 255,
+                        }),
+                    ),
+                ),
+            ]),
+            ..Default::default()
+        };
+        let pattern = |mode_id: &str| Pattern {
+            mode_channels: HashMap::from([(
+                mode_id.to_string(),
+                pattern::Channels {
+                    channel_values: HashMap::from([(1, 100), (2, 200)]),
+                },
+            )]),
+            ..Default::default()
+        };
+        let definitions = HashMap::from([(
+            1,
+            DmxFixtureDefinition {
+                modes: HashMap::from([("mode".to_string(), mode)]),
+                patterns: HashMap::from([
+                    (PATTERN_ID, pattern("mode")),
+                    (OTHER_MODE_PATTERN_ID, pattern("other-mode")),
+                ]),
+                ..Default::default()
+            },
+        )]);
+        let fixtures = HashMap::from([(
+            100,
+            PhysicalDmxFixture {
+                fixture_definition_id: 1,
+                fixture_mode: "mode".to_string(),
+                channel_offset: 5,
+                ..Default::default()
+            },
+        )]);
+        let render = |pattern_ids| {
+            let mut target = DmxRenderTarget::new(&fixtures, &definitions);
+            target.apply_state(
+                &QualifiedFixtureId {
+                    patch: 0,
+                    output: 0,
+                    fixture: 100,
+                },
+                &FixtureState {
+                    pattern_ids,
+                    ..Default::default()
+                },
+                &ColorPalette::default(),
+            );
+            target.get_universe()[5..7].to_vec()
+        };
+
+        assert_eq!(render(vec![PATTERN_ID]), [100, 10]);
+        assert_eq!(render(vec![OTHER_MODE_PATTERN_ID]), [10, 10]);
+        assert_eq!(render(vec![UNKNOWN_PATTERN_ID]), [10, 10]);
     }
 
     #[test]

@@ -34,6 +34,8 @@ message FixtureState {
   optional uint32 wled_palette = 15;
   optional bool send_palette = 18;
 
+  repeated uint64 pattern_ids = 19;
+
   repeated uint64 visualizer_ids = 17;
 
   reserved 8; // optional StrobeSpeed deprecated_strobe = 8 [deprecated = true];

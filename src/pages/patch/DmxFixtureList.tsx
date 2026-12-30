@@ -7,7 +7,7 @@ import {
   DmxFixtureDefinition_Channel_AngleMappingSchema,
   DmxFixtureDefinition_Channel_ColorWheelMapping,
   DmxFixtureDefinition_Channel_ColorWheelMappingSchema,
-  DmxFixtureDefinition_Channel_ColorWheelMapping_ColorWheelColorSchema,
+  DmxFixtureDefinition_Channel_PatternMappingSchema,
   DmxFixtureDefinition_ModeSchema,
 } from '@dmx-controller/proto/dmx_pb';
 import {
@@ -20,7 +20,6 @@ import { JSX, useContext, useEffect, useMemo, useState } from 'react';
 import { BiGridVertical, BiPlus, BiTrash } from 'react-icons/bi';
 
 import { Button, IconButton } from '../../components/Button';
-import { ColorPicker } from '../../components/ColorPicker';
 import { EditableText, NumberInput, TextInput } from '../../components/Input';
 import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
@@ -34,6 +33,7 @@ import {
   ChannelTypes,
   isAmountChannel,
   isAngleChannel,
+  isColorChannel,
 } from '../../engine/channel';
 import { useRenderMode } from '../../hooks/renderMode';
 import { extractGdtf } from '../../util/gdtf';
@@ -41,8 +41,10 @@ import { randomUint64 } from '../../util/numberUtils';
 import { getOutput } from '../../util/projectUtils';
 
 import { sortedEntries } from '../../util/sortUtils';
+import { ColorWheelEditor } from './ColorWheelEditor';
 import { DraggableDmxFixture } from './DmxEditor';
 import styles from './DmxFixtureList.module.css';
+import { PatternEditor } from './PatternEditor';
 
 interface DmxFixtureListProps {
   outputId: bigint;
@@ -260,6 +262,7 @@ function EditDefinitionDialog({
   const [testIndex, setTestIndex] = useState(0);
   const [testValues, setTestValues] = useState<number[]>([]);
   const [wheelChannel, setWheelChannel] = useState<number | null>(null);
+  const [editingPatterns, setEditingPatterns] = useState(false);
 
   useEffect(() => {
     setTestValues(
@@ -321,6 +324,9 @@ function EditDefinitionDialog({
       return;
     }
     delete definition.modes[id.mode];
+    for (const pattern of Object.values(definition.patterns)) {
+      delete pattern.modeChannels[id.mode];
+    }
     save(`Delete mode ${mode.name} from ${definition.name}.`);
     setModeId(Object.keys(definition.modes)[0]);
   };
@@ -413,7 +419,10 @@ function EditDefinitionDialog({
                               ),
                             };
                           }
-                        } else if (isAmountChannel(newType)) {
+                        } else if (
+                          isAmountChannel(newType) ||
+                          isColorChannel(newType)
+                        ) {
                           if (channel.mapping.case !== 'amountMapping') {
                             channel.mapping = {
                               case: 'amountMapping',
@@ -432,6 +441,16 @@ function EditDefinitionDialog({
                               case: 'colorWheelMapping',
                               value: create(
                                 DmxFixtureDefinition_Channel_ColorWheelMappingSchema,
+                                {},
+                              ),
+                            };
+                          }
+                        } else if (newType === 'pattern') {
+                          if (channel.mapping.case !== 'patternMapping') {
+                            channel.mapping = {
+                              case: 'patternMapping',
+                              value: create(
+                                DmxFixtureDefinition_Channel_PatternMappingSchema,
                                 {},
                               ),
                             };
@@ -456,6 +475,7 @@ function EditDefinitionDialog({
                           .flatMap((t) => [t, `${t}-fine`])
                           .map((t) => ({ value: t, label: t })),
                         { value: 'color_wheel', label: 'color wheel' },
+                        { value: 'pattern', label: 'gobos/pattern' },
                       ]}
                     />
                   </td>
@@ -478,9 +498,9 @@ function EditDefinitionDialog({
                   </td>
                   <ChannelMapping
                     index={index}
-                    type={channel?.type}
-                    mapping={channel?.mapping}
+                    channel={channel}
                     setWheelChannel={setWheelChannel}
+                    editPatterns={() => setEditingPatterns(true)}
                   />
                   <td>
                     <NumberInput
@@ -588,28 +608,42 @@ function EditDefinitionDialog({
       {wheel && (
         <ColorWheelEditor wheel={wheel} onClose={() => setWheelChannel(null)} />
       )}
+      {editingPatterns && (
+        <PatternEditor
+          definition={definition}
+          modeId={id.mode}
+          setModeId={setModeId}
+          testIndex={testIndex}
+          setTestIndex={setTestIndex}
+          setTestValues={setTestValues}
+          onClose={() => setEditingPatterns(false)}
+        />
+      )}
     </Modal>
   );
 }
 
 interface ChannelMappingProps {
   index: number;
-  type: string | undefined;
-  mapping: DmxFixtureDefinition_Channel['mapping'] | undefined;
+  channel: DmxFixtureDefinition_Channel | undefined;
   setWheelChannel: (wheel: number) => void;
+  editPatterns: () => void;
 }
 
 function ChannelMapping({
   index,
-  type,
-  mapping,
+  channel,
   setWheelChannel,
+  editPatterns,
 }: ChannelMappingProps) {
   const { save, update } = useContext(ProjectContext);
 
-  if (type == null || mapping == null) {
+  if (channel == null) {
     return <td colSpan={4}></td>;
   }
+
+  const type = channel.type;
+  const mapping = channel.mapping;
 
   switch (mapping.case) {
     case 'angleMapping':
@@ -694,116 +728,13 @@ function ChannelMapping({
           </Button>
         </td>
       );
+    case 'patternMapping':
+      return (
+        <td colSpan={4}>
+          <Button onClick={editPatterns}>Edit Gobos/Patterns</Button>
+        </td>
+      );
     default:
       return <td colSpan={4}></td>;
   }
-}
-
-interface ColorWheelEditorProps {
-  wheel: DmxFixtureDefinition_Channel_ColorWheelMapping;
-  onClose: () => void;
-}
-
-function ColorWheelEditor({ wheel, onClose }: ColorWheelEditorProps) {
-  const { save, update } = useContext(ProjectContext);
-  return (
-    <Modal
-      title="Edit Color Wheel"
-      onClose={onClose}
-      footer={<Button onClick={onClose}>Done</Button>}
-    >
-      <table>
-        <thead>
-          <tr>
-            <td>Value</td>
-            <td>Color</td>
-            <td>Name</td>
-            <td></td>
-          </tr>
-        </thead>
-        <tbody>
-          {wheel.colors
-            .filter((c) => c.color != null)
-            .map((c, i) => (
-              <tr key={i}>
-                <td>
-                  <NumberInput
-                    mode="dmx"
-                    value={c.value}
-                    onChange={(value) => {
-                      c.value = value;
-                      update();
-                    }}
-                    onFinalize={(value) =>
-                      save(`Change color wheel value to ${value}.`)
-                    }
-                  />
-                </td>
-                <td>
-                  <ColorPicker
-                    color={c.color!}
-                    hideWhite
-                    onChange={(color) => {
-                      Object.assign(c.color!, color);
-                      update();
-                    }}
-                    onFinalize={(color) => {
-                      Object.assign(c.color!, color);
-                      save('Update color wheel color.');
-                    }}
-                  />
-                </td>
-                <td>
-                  <TextInput
-                    value={c.name}
-                    onChange={(value) => {
-                      c.name = value;
-                      save(`Change name of color on wheel to ${value};`);
-                    }}
-                  />
-                </td>
-                <td>
-                  <IconButton
-                    title={`Delete ${c.name}`}
-                    variant="warning"
-                    onClick={() => {
-                      wheel.colors = wheel.colors.filter((color) => color != c);
-                      save(`Deleted color ${c.name} from wheel.`);
-                    }}
-                  >
-                    <BiTrash />
-                  </IconButton>
-                </td>
-              </tr>
-            ))}
-          <tr>
-            <td colSpan={4}>
-              <Button
-                icon={<BiPlus />}
-                onClick={() => {
-                  wheel.colors.push(
-                    create(
-                      DmxFixtureDefinition_Channel_ColorWheelMapping_ColorWheelColorSchema,
-                      {
-                        name: 'New color',
-                        value: 255,
-                        color: {
-                          red: 1,
-                          green: 1,
-                          blue: 1,
-                        },
-                      },
-                    ),
-                  );
-                  save('Added color to color wheel.');
-                }}
-              >
-                Add color
-              </Button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </Modal>
-  );
 }

@@ -45,6 +45,13 @@ describe('NumberInput', () => {
     });
   }
 
+  const press = (code: string) =>
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent('keydown', { code, bubbles: true }),
+      );
+    });
+
   const blur = () => act(() => input().blur());
   const waitForPreview = () =>
     act(() => {
@@ -98,12 +105,51 @@ describe('NumberInput', () => {
 
   it('reverts on Escape', () => {
     type('85');
-    act(() => {
-      input().dispatchEvent(
-        new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }),
-      );
-    });
+    press('Escape');
     expect(input().value).toBe('0');
+    expect(saved).toEqual([]);
+  });
+
+  it('previews arrow steps immediately and saves once on blur', () => {
+    press('ArrowUp');
+    type('16');
+    expect(stored).toBe(16);
+    press('ArrowUp');
+    type('32');
+    expect(stored).toBe(32);
+    expect(saved).toEqual([]);
+    blur();
+    expect(saved).toEqual([32]);
+  });
+
+  it('waits for typing to finish after an arrow step', () => {
+    press('ArrowUp');
+    type('16');
+    press('Digit8');
+    type('8');
+    expect(stored).toBe(16);
+    waitForPreview();
+    expect(stored).toBe(8);
+  });
+
+  it('reverts the preview of an unset value on Escape', () => {
+    const previews: number[] = [];
+    act(() =>
+      root.render(
+        createElement(NumberInput, {
+          mode: 'dmx',
+          value: undefined,
+          unsetValue: 5,
+          onChange: (v) => previews.push(v),
+          onFinalize: (v) => saved.push(v),
+        }),
+      ),
+    );
+    press('ArrowUp');
+    type('16');
+    press('Escape');
+    expect(previews).toEqual([16, 5]);
+    expect(input().value).toBe('');
     expect(saved).toEqual([]);
   });
 });

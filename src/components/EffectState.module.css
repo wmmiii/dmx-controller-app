@@ -38,6 +38,12 @@
   }
 }
 
+.pattern-select {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .full-row {
   grid-column: 1 / -1;
 }

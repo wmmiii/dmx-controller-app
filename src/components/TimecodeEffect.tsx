@@ -238,6 +238,7 @@ interface EffectDetailsBaseProps<T> {
   className?: string;
   effect: T;
   availableChannels: ChannelTypes[];
+  availablePatterns: { [pattern_id: string]: string };
   showPhase: boolean;
   isDisplay?: boolean;
 }
@@ -246,6 +247,7 @@ export function EffectDetails({
   className,
   effect,
   availableChannels,
+  availablePatterns,
   showPhase,
   isDisplay,
 }: EffectDetailsBaseProps<Effect>): JSX.Element {
@@ -259,6 +261,7 @@ export function EffectDetails({
         <StaticEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
           isDisplay={isDisplay}
         />
@@ -269,6 +272,7 @@ export function EffectDetails({
         <RampEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={showPhase}
           isDisplay={isDisplay}
         />
@@ -279,6 +283,7 @@ export function EffectDetails({
         <StrobeEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
           isDisplay={isDisplay}
         />
@@ -289,6 +294,7 @@ export function EffectDetails({
         <RandomEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
         />
       );
@@ -298,6 +304,7 @@ export function EffectDetails({
         <SequenceEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={showPhase}
         />
       );
@@ -307,6 +314,7 @@ export function EffectDetails({
         <PresetEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={showPhase}
         />
       );
@@ -418,6 +426,7 @@ function effectColor(
 function StaticEffectDetails({
   effect,
   availableChannels,
+  availablePatterns,
   isDisplay,
 }: EffectDetailsBaseProps<Effect_StaticEffect>): JSX.Element {
   if (effect.state == null) {
@@ -434,6 +443,7 @@ function StaticEffectDetails({
           },
         ]}
         availableChannels={availableChannels}
+        availablePatterns={availablePatterns}
         isDisplay={isDisplay}
       />
     </>
@@ -443,6 +453,7 @@ function StaticEffectDetails({
 function RampEffectDetails({
   effect,
   availableChannels,
+  availablePatterns,
   showPhase,
   isDisplay,
 }: EffectDetailsBaseProps<Effect_RampEffect>): JSX.Element {
@@ -464,6 +475,7 @@ function RampEffectDetails({
           { name: 'End', state: effect.stateEnd },
         ]}
         availableChannels={availableChannels}
+        availablePatterns={availablePatterns}
         isDisplay={isDisplay}
       />
     </>
@@ -473,6 +485,7 @@ function RampEffectDetails({
 function StrobeEffectDetails({
   effect,
   availableChannels,
+  availablePatterns,
   isDisplay,
 }: EffectDetailsBaseProps<Effect_StrobeEffect>): JSX.Element {
   const { save, update } = useContext(ProjectContext);
@@ -522,6 +535,7 @@ function StrobeEffectDetails({
           { name: 'State B', state: effect.stateB },
         ]}
         availableChannels={availableChannels}
+        availablePatterns={availablePatterns}
         isDisplay={isDisplay}
       />
     </>
@@ -531,6 +545,7 @@ function StrobeEffectDetails({
 function RandomEffectDetails({
   effect,
   availableChannels,
+  availablePatterns,
 }: EffectDetailsBaseProps<Effect_RandomEffect>): JSX.Element {
   const { save, update } = useContext(ProjectContext);
 
@@ -656,6 +671,7 @@ function RandomEffectDetails({
       <RandomEffectSubDetails
         effect={effect.effectA}
         availableChannels={availableChannels}
+        availablePatterns={availablePatterns}
       />
       <hr />
       <h2>Effect B</h2>
@@ -673,6 +689,7 @@ function RandomEffectDetails({
       <RandomEffectSubDetails
         effect={effect.effectB}
         availableChannels={availableChannels}
+        availablePatterns={availablePatterns}
       />
     </>
   );
@@ -1310,11 +1327,13 @@ function EffectTimingDetails({ effect, showPhase }: EffectTimingDetailsProps) {
 interface RandomEffectSubDetailsProps {
   effect: Effect_RandomEffect['effectA'] | Effect_RandomEffect['effectB'];
   availableChannels: ChannelTypes[];
+  availablePatterns: { [pattern_id: string]: string };
 }
 
 function RandomEffectSubDetails({
   effect,
   availableChannels,
+  availablePatterns,
 }: RandomEffectSubDetailsProps) {
   switch (effect?.effect.case) {
     case 'staticEffect':
@@ -1322,6 +1341,7 @@ function RandomEffectSubDetails({
         <StaticEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
         />
       );
@@ -1330,6 +1350,7 @@ function RandomEffectSubDetails({
         <RampEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
         />
       );
@@ -1338,6 +1359,7 @@ function RandomEffectSubDetails({
         <StrobeEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
         />
       );
@@ -1346,6 +1368,7 @@ function RandomEffectSubDetails({
         <SequenceEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
         />
       );
@@ -1354,6 +1377,7 @@ function RandomEffectSubDetails({
         <PresetEffectDetails
           effect={effect.effect.value}
           availableChannels={availableChannels}
+          availablePatterns={availablePatterns}
           showPhase={false}
         />
       );

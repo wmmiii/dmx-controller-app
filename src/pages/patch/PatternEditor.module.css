@@ -1,0 +1,88 @@
+/* Fills the height so that only the table scrolls. */
+.pattern-editor-wrapper {
+  width: min(60em, 100vw);
+  height: 100vh;
+}
+
+.pattern-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  label {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+  }
+}
+
+.pattern-toolbar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+}
+
+.patterns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 16em minmax(8em, auto) 1fr auto;
+  align-content: start;
+  overflow: auto;
+  column-gap: var(--space-2);
+  background-color: var(--col-bg);
+  scroll-padding-top: var(--space-6);
+}
+
+.pattern-header,
+.pattern {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--col-border);
+  row-gap: var(--space-1);
+}
+
+.selected {
+  background-color: var(--col-bg-higher);
+}
+
+.pattern-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: var(--font-weight-heavy);
+  background-color: var(--col-bg);
+}
+
+.pattern-name {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  align-self: start;
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.add-pattern {
+  margin: var(--space-1) 0 var(--space-1) var(--space-2);
+}
+
+.pattern-mode-name {
+  grid-column: 2;
+}
+
+.pattern-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.no-pattern-channels {
+  color: var(--col-text-dim);
+}

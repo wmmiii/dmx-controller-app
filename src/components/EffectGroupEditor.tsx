@@ -8,7 +8,10 @@ import { BiPlus, BiTrash } from 'react-icons/bi';
 
 import clsx from 'clsx';
 import { ProjectContext } from '../contexts/ProjectContext';
-import { getAvailableChannels } from '../engine/fixtures/fixture';
+import {
+  getAvailableChannels,
+  getAvailablePatterns,
+} from '../engine/fixtures/fixture';
 import { IconButton } from './Button';
 import { ClipboardControls } from './ClipboardControls';
 import styles from './EffectGroupEditor.module.css';
@@ -78,6 +81,7 @@ export function EffectGroupEditor({
               effect={c.effect}
               showPhase={c.outputTarget?.output.case === 'group'}
               availableChannels={getAvailableChannels(c.outputTarget, project)}
+              availablePatterns={getAvailablePatterns(c.outputTarget, project)}
               isDisplay={c.outputTarget?.output.case === 'display'}
             />
           </div>

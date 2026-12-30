@@ -58,7 +58,10 @@ import { useClipboard } from '../contexts/ClipboardContext';
 import { EffectRenderingContext } from '../contexts/EffectRenderingContext';
 import { PaletteContext } from '../contexts/PaletteContext';
 import { useShortcuts } from '../contexts/ShortcutContext';
-import { getAvailableChannels } from '../engine/fixtures/fixture';
+import {
+  getAvailableChannels,
+  getAvailablePatterns,
+} from '../engine/fixtures/fixture';
 import { useLaneInteraction } from '../hooks/laneInteraction';
 import { useRenderMode } from '../hooks/renderMode';
 import { useTimelineScroll } from '../hooks/timelineScroll';
@@ -562,6 +565,10 @@ function TimecodedBody({ show }: TimecodedBodyProps) {
             className={styles.effectEditor}
             effect={selectedEffect.effect}
             availableChannels={getAvailableChannels(
+              show.outputs[selectedAddress!.laneIndex].outputTarget,
+              project,
+            )}
+            availablePatterns={getAvailablePatterns(
               show.outputs[selectedAddress!.laneIndex].outputTarget,
               project,
             )}

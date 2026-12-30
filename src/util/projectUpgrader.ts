@@ -1,10 +1,12 @@
 /* eslint-disable @typescript-eslint/no-deprecated */
 import { clone, create } from '@bufbuild/protobuf';
 import { ColorPaletteSchema } from '@dmx-controller/proto/color_pb';
+import { DmxFixtureDefinition_Channel_AmountMappingSchema } from '@dmx-controller/proto/dmx_pb';
 import { type Project } from '@dmx-controller/proto/project_pb';
 import { Scene_Tile_LoopDetailsSchema } from '@dmx-controller/proto/scene_pb';
 import { SettingsSchema } from '@dmx-controller/proto/settings_pb';
 import { TimecodedShow_PaletteKeyframeSchema } from '@dmx-controller/proto/timecoded_pb';
+import { isColorChannel } from '../engine/channel';
 import { DEFAULT_COLOR_PALETTE } from './colorUtil';
 
 export default function upgradeProject(p: Project): void {
@@ -29,12 +31,25 @@ export default function upgradeProject(p: Project): void {
   Object.values(p.patches)
     .flatMap((p) => Object.values(p.outputs))
     .forEach((o) => {
-      if (
-        o.output.case === 'sacnDmxOutput' ||
-        o.output.case === 'artnetDmxOutput'
-      ) {
+      // Unset in older projects. Universe 0 is invalid for sACN but not Art-Net.
+      if (o.output.case === 'sacnDmxOutput' && o.output.value.universe === 0) {
         o.output.value.universe = 1;
       }
+    });
+
+  // Color channels used to have no mapping and always used the full range.
+  Object.values(p.fixtureDefinitions?.dmxFixtureDefinitions ?? {})
+    .flatMap((d) => Object.values(d.modes))
+    .flatMap((m) => Object.values(m.channels))
+    .filter((c) => isColorChannel(c.type) && c.mapping.case === undefined)
+    .forEach((c) => {
+      c.mapping = {
+        case: 'amountMapping',
+        value: create(DmxFixtureDefinition_Channel_AmountMappingSchema, {
+          minValue: 0,
+          maxValue: 255,
+        }),
+      };
     });
 
   Object.values(p.scenes)

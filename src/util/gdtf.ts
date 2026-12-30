@@ -81,8 +81,11 @@ export async function extractGdtf(arrayBuffer: Blob) {
       for (const channelName of COLOR_CHANNELS) {
         if (initialFunction.indexOf(channelName) >= 0) {
           addChannels(mode, channelName, offset, {
-            case: undefined,
-            value: undefined,
+            case: 'amountMapping',
+            value: create(DmxFixtureDefinition_Channel_AmountMappingSchema, {
+              minValue: 0,
+              maxValue: 255,
+            }) as DmxFixtureDefinition_Channel_AmountMapping,
           });
           continue channel;
         }
