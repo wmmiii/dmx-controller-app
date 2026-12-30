@@ -259,7 +259,25 @@ function EditDefinitionDialog({
   deleteDefinition,
 }: EditDefinitionDialogProps): JSX.Element {
   const { project, save, update } = useContext(ProjectContext);
-  const [testIndex, setTestIndex] = useState(0);
+  const [testIndex, setTestIndex] = useState(() => {
+    const { output } = getOutput(project, debugOutputId);
+    if (
+      output.case !== 'serialDmxOutput' &&
+      output.case !== 'sacnDmxOutput' &&
+      output.case !== 'artnetDmxOutput'
+    ) {
+      return 0;
+    }
+    const matchingOffsets = Object.values(output.value.fixtures)
+      .filter(
+        (f) =>
+          f.fixtureDefinitionId === id.definition &&
+          f.fixtureMode === id.mode &&
+          f.channelOffset !== -1,
+      )
+      .map((f) => f.channelOffset);
+    return matchingOffsets.length > 0 ? Math.min(...matchingOffsets) : 0;
+  });
   const [testValues, setTestValues] = useState<number[]>([]);
   const [wheelChannel, setWheelChannel] = useState<number | null>(null);
   const [editingPatterns, setEditingPatterns] = useState(false);
