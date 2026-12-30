@@ -11,8 +11,10 @@
   list-style: none;
 }
 
-/* Bouncing past the top would expose the edge of the stage lights */
 html {
+  /* Not on body, which would cover the stage lights if anything styles html */
+  background-color: var(--col-bg);
+  /* Bouncing past the top would expose the edge of the stage lights */
   overscroll-behavior-y: none;
 }
 
@@ -33,7 +35,6 @@ body {
   font-family: 'Roboto', sans-serif;
   line-height: 1.6;
   column-gap: var(--space-5);
-  background-color: var(--col-bg);
 }
 
 /*
