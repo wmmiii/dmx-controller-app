@@ -108,279 +108,244 @@
     </script>
   </head>
   <body>
-    <div class="container">
-      <header>
-        <img src="icon.svg" alt="DMX Controller App" class="logo" />
-        <h1>DMX Controller App</h1>
-        <p class="tagline">
-          Flexible lighting control for live performances with an experimental
-          interface that departs from traditional lighting-control conventions
-        </p>
-      </header>
+    <header>
+      <img src="icon.svg" alt="DMX Controller App" class="logo" />
+      <h1>DMX Controller App</h1>
+      <p class="tagline">
+        Flexible lighting control for live performances with an experimental
+        interface that departs from traditional lighting-control conventions
+      </p>
+    </header>
 
-      <main>
-        <section class="hero">
-          <h2>Modes</h2>
-          <ul class="card-list">
-            <li class="info-card">
-              <h3>Live</h3>
-              <p>
-                In this "busker" mode, you can design and manually drive a light
-                show to sync it with other performances!
-              </p>
-            </li>
-            <li class="info-card">
-              <h3>Autopilot</h3>
-              <p>
-                Design patterns and color palettes that are randomly cycled
-                through to create an ever-changing ambient atmosphere!
-              </p>
-              <br />
-              <p>Can run via a headless binary for unattended shows!</p>
-            </li>
-            <li class="info-card">
-              <h3>Timecoded show</h3>
-              <p>
-                Import your audio files and create timecoded shows that sync to
-                the music!
-              </p>
-            </li>
-          </ul>
-          <h2>Output Protocols</h2>
-          <ul class="card-list">
-            <li class="info-card">
-              <h3>Serial DMX</h3>
-              <ul>
-                <li>512-channel universe</li>
-              </ul>
-            </li>
-            <li class="info-card">
-              <h3>sACN/E1.31 / Art-Net</h3>
-              <ul>
-                <li>512-channel universe</li>
-                <li>Unlimited universes</li>
-              </ul>
-            </li>
-            <li class="info-card">
-              <h3>WLED</h3>
-              <ul>
-                <li>
-                  Can drive
-                  <a href="https://kno.wled.ge/" target="_blank" rel="noopener"
-                    >WLED</a
-                  >
-                  effects and color palettes
-                </li>
-                <li>
-                  Can render visualizers (GLSL shaders) directly to WLED devices
-                  using the
-                  <a
-                    href="https://kno.wled.ge/interfaces/ddp/"
-                    target="_blank"
-                    rel="noopener"
-                    >Distributed Display Protocol</a
-                  >
-                </li>
-              </ul>
-            </li>
-          </ul>
-          <h2>Input &amp; Controls</h2>
-          <ul class="card-list">
-            <li class="info-card">
-              <h3>MIDI</h3>
-              <p>Bring your own USB MIDI controller to drive live shows.</p>
-            </li>
-            <li class="info-card">
-              <h3>Microphone</h3>
-              <ul>
-                <li>
-                  Automatically detect beats to drive beat-synced effects.
-                </li>
-                <li>
-                  Analyze sound and frequency bands to modulate effects in real
-                  time.
-                </li>
-              </ul>
-            </li>
-            <li class="info-card">
-              <h3>GDTF</h3>
-              <p>
-                Import standard fixture definitions using the
-                <a href="https://gdtf-share.com/" target="_blank" rel="noopener"
-                  >GDTF format</a
-                >.
-              </p>
-            </li>
-          </ul>
-          <p>
-            <strong>Heads up:</strong> this app takes an
-            <strong>experimental approach</strong>. Its interface
-            <strong
-              >departs from traditional lighting-control conventions</strong
-            >, so if you're used to other lighting software, expect things to
-            look and behave quite differently here!
-          </p>
-
-          <p class="free-note">
-            This software is free and will always be free.
-          </p>
-
-          <div class="cta-group">
-            <a
-              href="https://github.com/wmmiii/dmx-controller-app/releases"
-              class="btn btn-primary"
-            >
-              Download for Desktop
-            </a>
-            <a
-              href="https://github.com/wmmiii/dmx-controller-app"
-              class="btn btn-secondary"
-            >
-              View on GitHub
-            </a>
-          </div>
-        </section>
-
-        <aside class="notice">
-          <p>
-            <strong>Note:</strong> This project is maintained by one person and
-            is under active development. If you encounter bugs or have feature
-            requests, please
-            <a href="https://github.com/wmmiii/dmx-controller-app/issues"
-              >file an issue on GitHub</a
-            >.
-          </p>
-        </aside>
-
-        <section class="getting-started">
-          <h2>Getting Started</h2>
-          <p class="section-intro">
-            Run your first live light show in five steps:
-          </p>
-
-          <ol class="steps">
-            <li>
-              <h3>Download &amp; Install</h3>
-              <p>
-                Download the latest release for your platform from
-                <a href="https://github.com/wmmiii/dmx-controller-app/releases"
-                  >GitHub Releases</a
-                >. Available for Windows, macOS, and Linux.
-              </p>
-            </li>
-
-            <li>
-              <h3>Create a Patch</h3>
-              <p>
-                Navigate to the <strong>Patch</strong> page to configure your
-                outputs and fixtures.
-              </p>
-              <p><strong>Add an output</strong> for your hardware:</p>
-              <ul class="substeps">
-                <li>
-                  <strong>Serial DMX:</strong> Click "+", select "Serial", and
-                  choose your USB-DMX adapter from the dropdown. The port will
-                  auto-reconnect when available.
-                </li>
-                <li>
-                  <strong>sACN/E1.31 / Art-Net:</strong> Click "+", select
-                  "sACN" or "Art-Net", and enter your receiver's IP address.
-                  Configure the universe number as needed.
-                </li>
-                <li>
-                  <strong>WLED:</strong> Click "+", select "WLED", enter your
-                  device's IP address, and click "Sync" to auto-discover
-                  segments.
-                </li>
-              </ul>
-              <p>
-                <strong>For DMX outputs, import fixture profiles</strong> by
-                dragging GDTF files into the Fixture Profiles panel, or create
-                custom profiles manually. Download profiles for thousands of
-                fixtures from
-                <a href="https://gdtf-share.com">gdtf-share.com</a>.
-              </p>
-              <p>
-                <strong>Create a patch</strong> by dragging fixtures from the
-                Fixture Profiles panel onto the universe grid.
-                <strong>Group similar fixtures together</strong> on the "Groups"
-                tab to control them as a unit.
-              </p>
-            </li>
-
-            <li>
-              <h3>Add a Tile to the Live View</h3>
-              <p>
-                Go to the <strong>Live</strong> page and click on a blank tile
-                to configure it. Tiles are your control surface for triggering
-                effects during a performance. You can edit tiles by either
-                clicking on the triangle in the upper right corner or
-                long-pressing a tile. Click and drag tiles to rearrange them
-                into open slots!
-              </p>
-            </li>
-
-            <li>
-              <h3>Create a Rainbow Effect</h3>
-              <p>
-                Click the "+" button to add an effect. Select "Preset Effect"
-                and then "Rainbow Effect". Set the "Timing Mode" to "Beat" and
-                the number of beats to 4. Finally, select "All Fixtures" as the
-                output target.
-              </p>
-            </li>
-
-            <li>
-              <h3>Sync the Beat &amp; Enjoy</h3>
-              <p>
-                Press the spacebar to sync the beat to your music. Tap your
-                tiles to trigger effects and watch your lights come alive!
-              </p>
-            </li>
-          </ol>
-        </section>
-
-        <section class="info-card">
-          <h3>System Requirements</h3>
-          <ul>
-            <li>Windows 10+, macOS 10.15+, or Debian Linux</li>
-            <li>
-              Raspberry Pi 3 or later running 64-bit Raspberry Pi OS, for
-              headless operation (optional)
-            </li>
-            <li>USB-DMX adapter for serial output (optional)</li>
-            <li>Network connection for sACN/Art-Net/WLED output (optional)</li>
-            <li>USB-MIDI controller for external input (optional)</li>
-            <li>
-              Microphone for automatic beat detection and sound reactive
-              features (optional)
-            </li>
-          </ul>
-        </section>
-      </main>
-
-      <footer>
-        <p class="made-by">
-          Made with ❤️ by
-          <a href="https://github.com/wmmiii">Will Martin</a>
-        </p>
+    <main class="subgrid">
+      <h2>Modes</h2>
+      <div class="subgrid">
+        <h3>Live</h3>
         <p>
-          <a href="https://github.com/wmmiii/dmx-controller-app">GitHub</a>
-          &middot;
+          In this "busker" mode, you can design and manually drive a light show
+          to sync it with other performances!
+        </p>
+      </div>
+      <div class="subgrid">
+        <h3>Autopilot</h3>
+        <p>
+          Design patterns and color palettes that are randomly cycled through to
+          create an ever-changing ambient atmosphere!
+        </p>
+        <p>Can run via a headless binary for unattended shows!</p>
+      </div>
+      <div class="subgrid">
+        <h3>Timecoded show</h3>
+        <p>
+          Import your audio files and create timecoded shows that sync to the
+          music!
+        </p>
+      </div>
+
+      <h2>Output Protocols</h2>
+      <div class="subgrid">
+        <h3>Serial DMX</h3>
+        <p>512-channel universe</p>
+      </div>
+      <div class="subgrid">
+        <h3>sACN/E1.31 / Art-Net</h3>
+        <ul>
+          <li>512-channel universe</li>
+          <li>Unlimited universes</li>
+        </ul>
+      </div>
+      <div class="subgrid">
+        <h3>WLED</h3>
+        <ul>
+          <li>
+            Can drive
+            <a href="https://kno.wled.ge/" target="_blank" rel="noopener"
+              >WLED</a
+            >
+            effects and color palettes
+          </li>
+          <li>
+            Can render visualizers (GLSL shaders) directly to WLED devices using
+            the
+            <a
+              href="https://kno.wled.ge/interfaces/ddp/"
+              target="_blank"
+              rel="noopener"
+              >Distributed Display Protocol</a
+            >
+          </li>
+        </ul>
+      </div>
+
+      <h2>Input &amp; Controls</h2>
+      <div class="subgrid">
+        <h3>MIDI</h3>
+        <p>Bring your own USB MIDI controller to drive live shows.</p>
+      </div>
+      <div class="subgrid">
+        <h3>Microphone</h3>
+        <ul>
+          <li>Automatically detect beats to drive beat-synced effects.</li>
+          <li>
+            Analyze sound and frequency bands to modulate effects in real time.
+          </li>
+        </ul>
+      </div>
+      <div class="subgrid">
+        <h3>GDTF</h3>
+        <p>
+          Import standard fixture definitions using the
+          <a href="https://gdtf-share.com/" target="_blank" rel="noopener"
+            >GDTF format</a
+          >.
+        </p>
+      </div>
+
+      <p>
+        <strong>Heads up:</strong> this app takes an
+        <strong>experimental approach</strong>. Its interface
+        <strong>departs from traditional lighting-control conventions</strong>,
+        so if you're used to other lighting software, expect things to look and
+        behave quite differently here!
+      </p>
+
+      <p class="free-note">This software is free and will always be free.</p>
+
+      <div class="cta-group">
+        <a
+          href="https://github.com/wmmiii/dmx-controller-app/releases"
+          class="btn btn-primary"
+          >Download for Desktop</a
+        >
+        <a
+          href="https://github.com/wmmiii/dmx-controller-app"
+          class="btn btn-secondary"
+          >View on GitHub</a
+        >
+      </div>
+
+      <aside class="notice">
+        <strong>Note:</strong> This project is maintained by one person and is
+        under active development. If you encounter bugs or have feature
+        requests, please
+        <a href="https://github.com/wmmiii/dmx-controller-app/issues"
+          >file an issue on GitHub</a
+        >.
+      </aside>
+
+      <h2>Getting Started</h2>
+      <div class="subgrid">
+        <h3><span>1</span> Download &amp; Install</h3>
+        <p>
+          Download the latest release for your platform from
           <a href="https://github.com/wmmiii/dmx-controller-app/releases"
-            >Releases</a
-          >
-          &middot;
-          <a href="https://github.com/wmmiii/dmx-controller-app/issues"
-            >Issues</a
-          >
+            >GitHub Releases</a
+          >. Available for Windows, macOS, and Linux.
+        </p>
+      </div>
+      <div class="subgrid">
+        <h3><span>2</span> Create a Patch</h3>
+        <p>
+          Navigate to the <strong>Patch</strong> page to configure your outputs
+          and fixtures.
+        </p>
+        <p><strong>Add an output</strong> for your hardware:</p>
+        <ul>
+          <li>
+            <strong>Serial DMX:</strong> Click "+", select "Serial", and choose
+            your USB-DMX adapter from the dropdown. The port will auto-reconnect
+            when available.
+          </li>
+          <li>
+            <strong>sACN/E1.31 / Art-Net:</strong> Click "+", select "sACN" or
+            "Art-Net", and enter your receiver's IP address. Configure the
+            universe number as needed.
+          </li>
+          <li>
+            <strong>WLED:</strong> Click "+", select "WLED", enter your device's
+            IP address, and click "Sync" to auto-discover segments.
+          </li>
+        </ul>
+        <p>
+          <strong>For DMX outputs, import fixture profiles</strong> by dragging
+          GDTF files into the Fixture Profiles panel, or create custom profiles
+          manually. Download profiles for thousands of fixtures from
+          <a href="https://gdtf-share.com">gdtf-share.com</a>.
         </p>
         <p>
-          <a href="terms.html">Terms of Service</a>
-          &middot;
-          <a href="privacy.html">Privacy Policy</a>
+          <strong>Create a patch</strong> by dragging fixtures from the Fixture
+          Profiles panel onto the universe grid.
+          <strong>Group similar fixtures together</strong> on the "Groups" tab
+          to control them as a unit.
         </p>
-      </footer>
-    </div>
+      </div>
+      <div class="subgrid">
+        <h3><span>3</span> Add a Tile to the Live View</h3>
+        <p>
+          Go to the <strong>Live</strong> page and click on a blank tile to
+          configure it. Tiles are your control surface for triggering effects
+          during a performance. You can edit tiles by either clicking on the
+          triangle in the upper right corner or long-pressing a tile. Click and
+          drag tiles to rearrange them into open slots!
+        </p>
+      </div>
+      <div class="subgrid">
+        <h3><span>4</span> Create a Rainbow Effect</h3>
+        <p>
+          Click the "+" button to add an effect. Select "Preset Effect" and then
+          "Rainbow Effect". Set the "Timing Mode" to "Beat" and the number of
+          beats to 4. Finally, select "All Fixtures" as the output target.
+        </p>
+      </div>
+      <div class="subgrid">
+        <h3><span>5</span> Sync the Beat &amp; Enjoy</h3>
+        <p>
+          Press the spacebar to sync the beat to your music. Tap your tiles to
+          trigger effects and watch your lights come alive!
+        </p>
+      </div>
+
+      <h2>System Requirements</h2>
+      <div class="subgrid">
+        <h3>Required</h3>
+        <p>Windows 10+, macOS 10.15+, or Debian Linux</p>
+      </div>
+      <div class="subgrid">
+        <h3>Optional</h3>
+        <ul>
+          <li>
+            Raspberry Pi 3 or later running 64-bit Raspberry Pi OS, for headless
+            operation
+          </li>
+          <li>USB-DMX adapter for serial output</li>
+          <li>Network connection for sACN/Art-Net/WLED output</li>
+          <li>USB-MIDI controller for external input</li>
+          <li>
+            Microphone for automatic beat detection and sound reactive features
+          </li>
+        </ul>
+      </div>
+    </main>
+
+    <footer>
+      <p>
+        Made by
+        <a href="https://github.com/wmmiii">Will Martin</a>
+      </p>
+      <p>
+        <a href="https://github.com/wmmiii/dmx-controller-app">GitHub</a>
+        &middot;
+        <a href="https://github.com/wmmiii/dmx-controller-app/releases"
+          >Releases</a
+        >
+        &middot;
+        <a href="https://github.com/wmmiii/dmx-controller-app/issues">Issues</a>
+      </p>
+      <p>
+        <a href="terms.html">Terms of Service</a>
+        &middot;
+        <a href="privacy.html">Privacy Policy</a>
+      </p>
+    </footer>
   </body>
 </html>

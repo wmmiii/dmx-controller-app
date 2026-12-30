@@ -365,7 +365,7 @@ impl AudioAnalyzer {
 
     #[allow(clippy::cast_precision_loss)]
     fn detect_onsets(&mut self, bands: [f32; NUM_BANDS], all: f32) -> AnalysisFrame {
-        let block_ended = self.frame % u64::from(NOISE_FLOOR_FRAMES) == 0;
+        let block_ended = self.frame.is_multiple_of(u64::from(NOISE_FLOOR_FRAMES));
         self.peak_power *= 1.0 - smoothing(PEAK_DECAY_SECONDS);
 
         let mut flux_sums = [0.0_f32; 3];

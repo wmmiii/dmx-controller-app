@@ -21,12 +21,12 @@ fn palette_color_to_rgb(color: Option<&Color>) -> [u8; 3] {
 }
 
 fn segment_colors(segment: &Segment, color_palette: Option<&ColorPalette>) -> [[u8; 3]; 3] {
-    if segment.send_palette {
-        if let Some(palette) = color_palette {
-            return [&palette.primary, &palette.secondary, &palette.tertiary].map(|description| {
-                palette_color_to_rgb(description.as_ref().and_then(|d| d.color.as_ref()))
-            });
-        }
+    if segment.send_palette
+        && let Some(palette) = color_palette
+    {
+        return [&palette.primary, &palette.secondary, &palette.tertiary].map(|description| {
+            palette_color_to_rgb(description.as_ref().and_then(|d| d.color.as_ref()))
+        });
     }
 
     let color = match segment.primary_color.as_ref() {

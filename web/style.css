@@ -1,6 +1,6 @@
 /*
  * DMX Controller Landing Page
- * Uses shared design tokens from vars.css (public/vars.css symlinks to src/vars.css)
+ * Uses shared design tokens from vars.css (symlinked to src/vars.css)
  * Note: vars.css is loaded directly in index.html to prevent flash of unstyled content
  */
 
@@ -8,19 +8,147 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 
+/* Bouncing past the top would expose the edge of the stage lights */
 html {
-  font-size: 16px;
+  overscroll-behavior-y: none;
 }
 
+/*
+ * Layout
+ * body owns the only column definition. main and each row inherit it through
+ * .subgrid, so every row's heading and contents share the same two columns.
+ */
 body {
-  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: var(--space-2);
   color: var(--col-text);
-  font-weight: 300;
+  font-weight: var(--font-weight-regular);
+  font-size: var(--dim-text-size-md);
   font-family: 'Roboto', sans-serif;
   line-height: 1.6;
+  column-gap: var(--space-5);
   background-color: var(--col-bg);
+}
+
+/*
+ * Stage lights: built like the live tiles (src/components/Tile.module.css), with
+ * a ring of color behind a fade that keeps the content area dark. The fade is
+ * centered low and to the left so the upper right corner is brightest.
+ */
+body::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  height: 60rem;
+  background:
+    radial-gradient(
+      farthest-corner at 40% 100%,
+      var(--col-bg) var(--dim-tile-fade-start),
+      transparent var(--dim-tile-fade-end)
+    ),
+    conic-gradient(
+      from -30deg,
+      var(--col-midi),
+      var(--col-accent),
+      var(--col-midi),
+      var(--col-warning),
+      var(--col-midi)
+    );
+  inset: 0 0 auto;
+  mask-image: linear-gradient(#000, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body::before {
+    animation: pulse 1s ease-out infinite; /* 60 BPM */
+  }
+}
+
+/* Decays after each beat, then rises quickly into the next */
+@keyframes pulse {
+  85% {
+    opacity: 0.8;
+  }
+}
+
+body > *,
+main > * {
+  grid-column: 1 / -1;
+}
+
+.subgrid {
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: var(--space-1);
+}
+
+main > .subgrid {
+  align-items: baseline;
+  padding: var(--space-1-5) var(--space-2);
+}
+
+@media (min-width: 600px) {
+  body {
+    grid-template-columns: fit-content(13rem) 1fr;
+    padding: var(--space-4);
+  }
+
+  main > .subgrid > :not(h3) {
+    grid-column: 2;
+  }
+}
+
+h2,
+h3 {
+  font-weight: 600;
+  font-family: 'Montserrat', sans-serif;
+}
+
+/* Section headings: styled after the selected tab in the app's tab bar */
+h2 {
+  justify-self: start;
+  margin: var(--space-5) 0 0 var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--dim-text-size-lg);
+  background-color: var(--col-bg);
+  border: 1px solid var(--col-border);
+  border-bottom: none;
+  border-radius: var(--dim-border-radius) var(--dim-border-radius) 0 0;
+}
+
+/* The tab bar's rule. Spans main, and passes behind the tab's background. */
+main {
+  position: relative;
+  isolation: isolate;
+}
+
+h2::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  display: block; /* Places it below the heading's text rather than inline with it */
+  margin-top: calc(var(--space-1) - 1px);
+  border-bottom: 1px solid var(--col-border);
+  inset-inline: 0;
+}
+
+h3 {
+  display: flex;
+  gap: var(--space-1);
+  font-size: 1rem;
+}
+
+/* Step number */
+h3 > span {
+  color: var(--col-text-dim);
+  font-weight: var(--font-weight-regular);
+  font-family: 'Roboto', sans-serif;
 }
 
 strong {
@@ -29,329 +157,113 @@ strong {
 
 a {
   color: var(--col-interactive);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
-  transition: color 0.2s ease;
 }
 
 a:hover {
   color: var(--col-interactive-hover);
 }
 
-.container {
-  max-width: 800px;
-  margin: 0 auto;
-  padding: var(--space-4);
+/* Matches the gap between paragraphs in a row */
+li + li {
+  margin-top: var(--space-1);
 }
 
-/* Header */
+h2 + p {
+  margin: var(--space-1) 0;
+}
+
+.subgrid + p {
+  margin-top: var(--space-3);
+}
+
+/* Header and footer */
 header {
-  margin-bottom: var(--space-5);
-  padding: var(--space-6) 0;
+  padding-top: var(--space-4);
   text-align: center;
-  border-bottom: 1px solid var(--col-border);
 }
 
 .logo {
   width: 96px;
   height: 96px;
-  margin-bottom: var(--space-3);
-  border-radius: var(--dim-border-radius);
 }
 
 h1 {
-  margin-bottom: var(--space-1);
-  font-weight: 800;
+  font-weight: var(--font-weight-heavy);
   font-size: 2.5rem;
   font-family: 'Tomorrow', sans-serif;
-  letter-spacing: 0.02em;
+  line-height: 1.2;
 }
 
 .tagline {
-  color: var(--col-text);
-  font-weight: 300;
-  font-size: 1.1rem;
-  font-family: 'Montserrat', sans-serif;
+  max-width: 36em;
+  margin: var(--space-1) auto 0;
+  text-wrap: balance;
 }
 
-/* Hero section */
-.hero {
-  margin-bottom: var(--space-6);
+footer {
+  margin-top: var(--space-5);
+  padding: var(--space-3) 0;
+  color: var(--col-text-dim);
+  font-size: var(--dim-text-size-sm);
+  text-align: center;
+  border-top: 1px solid var(--col-border);
+}
+
+/* Call to action */
+.free-note {
+  margin-top: var(--space-2);
+  font-weight: 500;
   text-align: center;
 }
 
-.hero > p {
-  max-width: 700px;
-  margin: 0 auto var(--space-3);
-  color: var(--col-text);
-  font-size: 1.1rem;
-  text-align: left;
-}
-
-.hero > p.free-note {
-  margin-bottom: var(--space-4);
-  color: var(--col-text);
-  font-weight: 600;
-  font-family: 'Montserrat', sans-serif;
-  text-align: center;
-}
-
-.hero h2 {
-  max-width: 700px;
-  margin: var(--space-4) auto var(--space-2);
-  color: var(--col-text);
-  font-weight: 600;
-  font-size: 1.5rem;
-  font-family: 'Montserrat', sans-serif;
-  text-align: left;
-}
-
-.card-list {
-  max-width: 700px;
-  margin: 0 auto var(--space-3);
-  padding: 0;
-  text-align: left;
-  list-style: none;
-}
-
-.info-card {
-  max-width: 700px;
-  margin: 0 auto var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
-  background-color: var(--col-bg-higher);
-  border-left: 2px solid var(--col-accent);
-  border-radius: var(--dim-border-radius);
-}
-
-.info-card > h3 {
-  display: block;
-  margin-bottom: var(--space-0-5);
-  font-weight: 600;
-  font-size: 1.1rem;
-  font-family: 'Montserrat', sans-serif;
-}
-
-.info-card p {
-  margin: 0;
-  font-size: 0.95rem;
-}
-
-.info-card ul {
-  margin-top: var(--space-1);
-  padding-left: 0;
-  list-style: none;
-}
-
-.info-card ul li {
-  position: relative;
-  padding-left: var(--space-3);
-  font-size: 0.95rem;
-}
-
-.info-card ul li + li {
-  margin-top: var(--space-0-5);
-}
-
-.info-card ul li::before {
-  content: '›';
-  position: absolute;
-  left: var(--space-0-5);
-  color: var(--col-accent);
-  font-weight: 600;
-}
-
-/* Buttons */
 .cta-group {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
   justify-content: center;
+  margin-bottom: var(--space-3);
 }
 
 .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
   padding: var(--space-1) var(--space-2);
-  font-weight: 600;
-  font-size: 18px;
-  font-family: 'Montserrat', sans-serif;
-  text-decoration: none;
-  background-color: transparent;
-  border: 1px solid;
+  border: 1px solid transparent;
   border-radius: var(--dim-border-radius);
-  cursor: pointer;
-  transition:
-    color 0.2s ease,
-    background-color 0.2s ease,
-    border-color 0.2s ease;
 }
 
+/* Colors mirror the primary and default variants in src/components/Button.module.css */
 .btn-primary {
-  color: var(--col-interactive);
-  border-color: var(--col-interactive);
+  color: var(--col-text-inverted);
+  background-color: var(--col-interactive);
 }
 
-.btn-primary:hover {
-  color: var(--col-interactive-hover);
-  background-color: rgba(255, 255, 255, 0.1);
-  border-color: var(--col-interactive-hover);
+.btn-primary:is(:active, :hover, :focus) {
+  color: var(--col-text-inverted);
+  background-color: var(--col-interactive-hover);
 }
 
 .btn-secondary {
   color: var(--col-text);
-  border-color: var(--col-border);
+  border-color: var(--col-border-higher);
 }
 
-.btn-secondary:hover,
-.btn-secondary:active,
-.btn-secondary:focus {
+.btn-secondary:is(:active, :hover, :focus) {
   color: var(--col-interactive-hover);
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: var(--col-bg-tint-hover);
   border-color: var(--col-interactive-hover);
 }
 
-/* Notice */
 .notice {
-  margin-bottom: var(--space-4);
-  padding: var(--space-2) var(--space-3);
-  color: var(--col-text);
-  font-size: 0.9rem;
+  padding: var(--space-1-5) var(--space-2);
   border: 1px solid var(--col-warning);
   border-radius: var(--dim-border-radius);
 }
 
 .notice a {
-  color: var(--col-warning);
-}
-
-.notice a:hover {
   color: var(--col-warning-hover);
 }
 
-/* Getting Started */
-.getting-started {
-  margin-bottom: var(--space-6);
-}
-
-.getting-started h2 {
-  margin-bottom: var(--space-2);
+.notice a:hover {
   color: var(--col-text);
-  font-weight: 600;
-  font-size: 1.5rem;
-  font-family: 'Montserrat', sans-serif;
-}
-
-.section-intro {
-  margin-bottom: var(--space-4);
-  color: var(--col-text);
-}
-
-.steps {
-  list-style: none;
-  counter-reset: step;
-}
-
-.steps > li {
-  position: relative;
-  margin-bottom: var(--space-4);
-  padding-left: var(--space-6);
-  counter-increment: step;
-}
-
-.steps > li::before {
-  content: counter(step);
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  color: var(--col-interactive);
-  font-weight: 600;
-  font-size: 0.9rem;
-  font-family: 'Montserrat', sans-serif;
-  background-color: transparent;
-  border: 2px solid var(--col-interactive);
-  border-radius: 50%;
-}
-
-.steps h3 {
-  margin-bottom: var(--space-1);
-  color: var(--col-text);
-  font-weight: 600;
-  font-size: 1.1rem;
-  font-family: 'Montserrat', sans-serif;
-}
-
-.steps p {
-  margin-bottom: var(--space-2);
-  color: var(--col-text);
-  font-size: 0.95rem;
-}
-
-.substeps {
-  margin: var(--space-2) 0;
-  padding-left: var(--space-2);
-  list-style: none;
-  border-left: 2px solid var(--col-border);
-}
-
-.substeps li {
-  padding: var(--space-1) 0 var(--space-1) var(--space-2);
-  color: var(--col-text);
-  font-size: 0.9rem;
-}
-
-/* Footer */
-footer {
-  padding: var(--space-4) 0;
-  color: var(--col-text);
-  font-size: 0.9rem;
-  text-align: center;
-  border-top: 1px solid var(--col-border);
-}
-
-footer .made-by {
-  margin-bottom: var(--space-2);
-  color: var(--col-text);
-}
-
-footer .made-by a {
-  color: var(--col-accent);
-}
-
-/* Responsive adjustments */
-@media (max-width: 600px) {
-  .container {
-    padding: var(--space-2);
-  }
-
-  header {
-    padding: var(--space-4) 0;
-  }
-
-  h1 {
-    font-size: 2rem;
-  }
-
-  .logo {
-    width: 72px;
-    height: 72px;
-  }
-
-  .cta-group {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .btn {
-    width: 100%;
-    max-width: 280px;
-    text-align: center;
-  }
 }

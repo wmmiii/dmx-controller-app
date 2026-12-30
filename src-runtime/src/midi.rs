@@ -266,13 +266,12 @@ fn connect_midi_internal(state: &MidiState, candidate: MidiPortCandidate) -> Res
         midi_output
             .port_name(p)
             .is_ok_and(|name| name == candidate.name)
-    }) {
-        if let Ok(conn) = midi_output.connect(output_port, "dmx-controller-output") {
-            let mut out = output_connection
-                .lock()
-                .map_err(|e| format!("Failed to lock output connection: {e}"))?;
-            *out = Some(conn);
-        }
+    }) && let Ok(conn) = midi_output.connect(output_port, "dmx-controller-output")
+    {
+        let mut out = output_connection
+            .lock()
+            .map_err(|e| format!("Failed to lock output connection: {e}"))?;
+        *out = Some(conn);
     }
 
     // Spawn MIDI output loop for this device

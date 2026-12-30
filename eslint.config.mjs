@@ -5,6 +5,7 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'node_modules/**',
+      'target/**',
       'src/wasm-engine/**',
       'src-tauri/**',
       'src-engine/**',

@@ -365,7 +365,8 @@ impl BeatTracker {
         if self.onsets.len() > HISTORY_FRAMES {
             self.onsets.pop_front();
         }
-        if self.onsets.len() < MIN_HISTORY_FRAMES || self.frame % FRAMES_PER_ESTIMATE != 0 {
+        if self.onsets.len() < MIN_HISTORY_FRAMES || !self.frame.is_multiple_of(FRAMES_PER_ESTIMATE)
+        {
             return None;
         }
 

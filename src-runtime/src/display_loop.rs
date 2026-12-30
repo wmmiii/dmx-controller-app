@@ -261,7 +261,7 @@ impl DisplayLoopManager {
 
                 let buffer = render_display_buffer(*display_id, &data, shader_state.as_ref());
 
-                if frame % (DEFAULT_DISPLAY_FPS / VISUALIZATION_FPS) == 0 {
+                if frame.is_multiple_of(DEFAULT_DISPLAY_FPS / VISUALIZATION_FPS) {
                     events.display_render(*display_id, &buffer);
                 }
                 buffers.insert(*display_id, buffer);
@@ -332,7 +332,7 @@ fn rgba8_to_display_buffer(
     dimmer: f32,
 ) -> DisplayBuffer {
     let mut buffer = DisplayBuffer::new(id, width, height);
-    for (i, px) in rgba.chunks_exact(4).enumerate() {
+    for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
         let base = i * 3;
         if base + 2 >= buffer.pixels.len() {
             break;
