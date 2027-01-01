@@ -3,7 +3,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::audio::AudioAnalysis;
 use crate::beat::effective_beat_metadata;
-use crate::palette::interpolated_scene_palette;
+use crate::palette::{DEFAULT_COLOR_PALETTE, interpolated_scene_palette};
 use crate::proto::QualifiedFixtureId;
 use crate::proto::render_mode::{Autopilot, FixtureHighlight, TimecodedShow};
 use crate::render::autopilot::render_playlist;
@@ -281,7 +281,10 @@ fn build_shader_uniforms(
     #[allow(clippy::cast_sign_loss)]
     let beat_count = beat_raw.trunc() as u32; // Integer beat number
 
-    let palette = interpolated_scene_palette(project, project.active_scene, system_t);
+    let palette = project.scenes.get(&project.active_scene).map_or_else(
+        || DEFAULT_COLOR_PALETTE.clone(),
+        |scene| interpolated_scene_palette(scene, system_t),
+    );
 
     let mut uniforms = ShaderUniforms::default();
     uniforms.color = color_to_rgb(target.color.as_ref());

@@ -37,6 +37,7 @@ import { PaletteContext } from '../contexts/PaletteContext';
 import { ProjectContext } from '../contexts/ProjectContext';
 import { deleteBindings } from '../external_controller/externalController';
 import { useRenderMode } from '../hooks/renderMode';
+import { activatePalette } from '../system_interfaces/project';
 import { DEFAULT_COLOR_PALETTE, comparePalettes } from '../util/colorUtil';
 import { randomUint64 } from '../util/numberUtils';
 import { getActiveScene } from '../util/sceneUtils';
@@ -146,12 +147,7 @@ export function LivePage(): JSX.Element {
             }}
             active={scene.activeColorPalette === palette.id}
             edit={editPalette}
-            onClick={() => {
-              scene.lastActiveColorPalette = scene.activeColorPalette;
-              scene.activeColorPalette = palette.id;
-              scene.colorPaletteStartTransition = BigInt(new Date().getTime());
-              save(`Set color palette to ${palette.name}.`);
-            }}
+            onClick={() => activatePalette(project.activeScene, palette.id)}
             onDelete={() => {
               if (scene.colorPalettes.length <= 1) {
                 return;
@@ -164,10 +160,10 @@ export function LivePage(): JSX.Element {
                 return;
               }
 
-              scene.activeColorPalette = scene.colorPalettes[0].id;
-              scene.lastActiveColorPalette = scene.colorPalettes[0].id;
-
               scene.colorPalettes.splice(index, 1);
+              if (scene.activeColorPalette === palette.id) {
+                scene.activeColorPalette = scene.colorPalettes[0].id;
+              }
               save(`Delete color palette ${palette.name}`);
             }}
           />
@@ -209,9 +205,7 @@ export function LivePage(): JSX.Element {
               scene.colorPalettes.push(newPalette);
               setEditOrder([...editOrder, newPalette.id]);
 
-              scene.lastActiveColorPalette = scene.activeColorPalette;
               scene.activeColorPalette = newPalette.id;
-              scene.colorPaletteStartTransition = BigInt(new Date().getTime());
               save('Add new color palette');
             }}
           >
@@ -273,7 +267,6 @@ export function LivePage(): JSX.Element {
             tileMap: [],
             colorPalettes: scene.colorPalettes,
             activeColorPalette: scene.activeColorPalette,
-            lastActiveColorPalette: scene.activeColorPalette,
             colorPaletteTransitionDurationMs: 3_000,
             controllerBindings: { bindings: {} },
           });

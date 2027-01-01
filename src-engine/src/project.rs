@@ -357,7 +357,6 @@ fn create_default_project() -> Result<Project, String> {
             name: "Default scene".to_string(),
             color_palettes,
             active_color_palette: palette_id,
-            last_active_color_palette: palette_id,
             color_palette_transition_duration_ms: 3000,
             controller_bindings: Some(ControllerBindingsMap {
                 bindings: HashMap::new(),

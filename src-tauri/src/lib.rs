@@ -135,6 +135,7 @@ pub fn run() {
             project::get_undo_state,
             project::subscribe_to_project,
             project::request_update,
+            project::activate_palette,
             project::toggle_tile,
             project::delete_visualizer,
             project::export_project,

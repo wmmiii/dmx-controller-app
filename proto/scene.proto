@@ -82,9 +82,10 @@ message Scene {
   map<uint64, ColorPalette> deprecated_color_palettes = 7 [ deprecated = true ];
   repeated ColorPalette color_palettes = 2;
   uint64 active_color_palette = 8;
-  uint64 last_active_color_palette = 9;
   uint32 color_palette_transition_duration_ms = 5;
   uint64 color_palette_start_transition = 6;
+  ColorPalette last_color_palette = 15;
+  reserved 9; // uint64 last_active_color_palette = 9 [deprecated = true];
   reserved 10;
 
   // Controller bindings for this scene

@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::beat::{set_bpm, set_first_beat};
+use crate::palette::activate_palette;
 use crate::project;
 use crate::proto::{self, InputBinding, InputType, TileStrengthAction};
 use crate::tile::{calculate_tile_strength, enable_tile, toggle_tile};
@@ -142,9 +143,12 @@ pub fn perform_action(
                 Ok(ActionResult::with_action(*action, modified))
             }
             proto::input_binding::Action::ColorPalette(palette_action) => {
-                if let Some(scene) = project.scenes.get_mut(&project.active_scene) {
-                    scene.active_color_palette = palette_action.palette_id;
-                    Ok(ActionResult::with_action(*action, true))
+                // Ignore button releases, which would otherwise select the palette again
+                if value > 0.5
+                    && let Some(scene) = project.scenes.get_mut(&project.active_scene)
+                {
+                    let modified = activate_palette(scene, palette_action.palette_id, t);
+                    Ok(ActionResult::with_action(*action, modified))
                 } else {
                     Ok(ActionResult::unchanged())
                 }
@@ -611,6 +615,53 @@ mod tests {
         let result = perform_action(42, "144, 1", 1.0, None, 0).unwrap();
 
         assert!(result.modified);
+    }
+
+    #[test]
+    fn test_color_palette_fades_on_press_only() {
+        let mut project = create_test_project_with_tile();
+        let scene = project.scenes.get_mut(&1).unwrap();
+        scene.color_palettes = [1, 2]
+            .map(|id| proto::ColorPalette {
+                id,
+                ..Default::default()
+            })
+            .to_vec();
+        scene.active_color_palette = 1;
+        scene.controller_bindings = Some(proto::ControllerBindingsMap {
+            bindings: HashMap::from([(
+                42,
+                proto::controller_bindings_map::ControllerBindings {
+                    bindings: HashMap::from([(
+                        "144, 1".to_string(),
+                        proto::InputBinding {
+                            input_type: proto::InputType::Binary.into(),
+                            action: Some(proto::input_binding::Action::ColorPalette(
+                                proto::ColorPaletteAction { palette_id: 2 },
+                            )),
+                        },
+                    )]),
+                },
+            )]),
+        });
+
+        let _guard = project::lock_test_state();
+        project::load(project).unwrap();
+
+        let release = perform_action(42, "128, 1", 0.0, None, 500).unwrap();
+        assert!(!release.modified);
+
+        let press = perform_action(42, "144, 1", 1.0, None, 1_000).unwrap();
+        assert!(press.modified);
+
+        project::with_project(|p| {
+            let scene = &p.scenes[&1];
+            assert!(scene.last_color_palette.is_some());
+            assert_eq!(scene.active_color_palette, 2);
+            assert_eq!(scene.color_palette_start_transition, 1_000);
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

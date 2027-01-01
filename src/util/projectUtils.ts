@@ -106,7 +106,6 @@ export function createNewProject() {
           },
         ],
         activeColorPalette: defaultColorPaletteId,
-        lastActiveColorPalette: defaultColorPaletteId,
         colorPaletteTransitionDurationMs: 3000,
       },
     },

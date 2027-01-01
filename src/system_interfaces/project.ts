@@ -109,6 +109,19 @@ export async function frontendReadyForUpdate(): Promise<void> {
 }
 
 /**
+ * Fades a scene to one of its color palettes, as a persisted, undoable change.
+ */
+export async function activatePalette(
+  sceneId: bigint,
+  paletteId: bigint,
+): Promise<void> {
+  await invoke('activate_palette', {
+    sceneId: sceneId.toString(),
+    paletteId: paletteId.toString(),
+  });
+}
+
+/**
  * Toggles a tile on/off based on its current state.
  * Returns whether the tile is now enabled (true) or disabled (false).
  */

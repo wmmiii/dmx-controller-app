@@ -1,3 +1,4 @@
+use dmx_engine::palette;
 use dmx_engine::project;
 use dmx_engine::proto::{FatProject, SaveProjectRequest};
 use dmx_engine::tile::toggle_tile as engine_toggle_tile;
@@ -215,6 +216,35 @@ pub async fn delete_visualizer(
         } else {
             Err(format!("No visualizer with id {id}"))
         }
+    })?;
+
+    runtime.finalize_project_modification().await
+}
+
+/// Fades a scene to one of its color palettes.
+#[tauri::command]
+pub async fn activate_palette(
+    scene_id: String,
+    palette_id: String,
+    runtime: State<'_, Arc<Runtime>>,
+) -> Result<(), String> {
+    let scene_id: u64 = scene_id.parse().map_err(|_| "Invalid scene_id")?;
+    let palette_id: u64 = palette_id.parse().map_err(|_| "Invalid palette_id")?;
+
+    let name = project::with_project(|p| {
+        let scene = p.scenes.get(&scene_id).ok_or("Scene not found")?;
+        let palette = scene
+            .color_palettes
+            .iter()
+            .find(|palette| palette.id == palette_id)
+            .ok_or("Palette not found")?;
+        Ok(palette.name.clone())
+    })?;
+
+    project::save(&format!("Set color palette to {name}."), true, |p| {
+        let scene = p.scenes.get_mut(&scene_id).ok_or("Scene not found")?;
+        palette::activate_palette(scene, palette_id, now_ms());
+        Ok(())
     })?;
 
     runtime.finalize_project_modification().await

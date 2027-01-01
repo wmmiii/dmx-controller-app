@@ -60,7 +60,7 @@ pub fn render_scene<T: RenderTarget<T>>(
 
     let beat_t = beat_metadata.beat_t(system_t)?;
 
-    let color_palette = interpolated_scene_palette(project, scene_id, system_t);
+    let color_palette = interpolated_scene_palette(scene, system_t);
 
     // Sort tiles by priority, then y (descending), then x (descending)
     let mut tile_map = scene.tile_map.clone();
