@@ -3,7 +3,9 @@ use crate::events::EventSink;
 use crate::util::{lock_or_recover, now_ms};
 use dmx_engine::{
     beat::UserBeatInput,
-    midi::{ActionResult, ControlCommandType, calculate_midi_output, perform_action},
+    midi::{
+        ActionResult, ControlCommandType, calculate_midi_output, perform_action,
+    },
     project,
     proto::input_binding::Action::{BeatMatch, FirstBeat, SetTempo},
 };
@@ -14,7 +16,7 @@ use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use tokio::sync::oneshot;
 
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 pub struct MidiPortCandidate {
     id: String,
     name: String,
@@ -22,8 +24,6 @@ pub struct MidiPortCandidate {
 
 /// Shared state for MIDI input processing across all devices
 struct MidiInputState {
-    /// `MSB` buffers per device: `device_name` -> (channel -> value)
-    msb_buffers: HashMap<String, HashMap<u8, u8>>,
     /// `LSB` buffers per device: `device_name` -> (channel -> value)
     lsb_buffers: HashMap<String, HashMap<u8, u8>>,
 }
@@ -31,13 +31,8 @@ struct MidiInputState {
 impl MidiInputState {
     fn new() -> Self {
         Self {
-            msb_buffers: HashMap::new(),
             lsb_buffers: HashMap::new(),
         }
-    }
-
-    fn get_msb_buffer(&mut self, device_name: &str) -> &mut HashMap<u8, u8> {
-        self.msb_buffers.entry(device_name.to_string()).or_default()
     }
 
     fn get_lsb_buffer(&mut self, device_name: &str) -> &mut HashMap<u8, u8> {
@@ -102,7 +97,7 @@ impl MidiState {
         state: Arc<MidiState>,
         mut cancel_rx: tokio::sync::watch::Receiver<bool>,
     ) {
-        let mut known_devices: Vec<String> = Vec::new();
+        let mut known_devices: Vec<MidiPortCandidate> = Vec::new();
 
         loop {
             // Check for cancellation
@@ -112,19 +107,16 @@ impl MidiState {
 
             // Get current available MIDI inputs
             if let Ok(current_devices) = list_midi_inputs() {
-                let current_device_names: Vec<String> =
-                    current_devices.iter().map(|d| d.name.clone()).collect();
-
-                // Find newly appeared and disappeared devices
-                let new_devices: Vec<MidiPortCandidate> = current_devices
-                    .into_iter()
-                    .filter(|device| !known_devices.contains(&device.name))
+                // Compare port IDs as well as names, since a quickly replugged device
+                // keeps its name but needs a new connection.
+                let new_devices: Vec<&MidiPortCandidate> = current_devices
+                    .iter()
+                    .filter(|device| !known_devices.contains(device))
                     .collect();
 
-                let disappeared_devices: Vec<String> = known_devices
+                let disappeared_devices: Vec<&MidiPortCandidate> = known_devices
                     .iter()
-                    .filter(|device| !current_device_names.contains(device))
-                    .cloned()
+                    .filter(|device| !current_devices.contains(device))
                     .collect();
 
                 // Use controller_to_binding keys as the auto-reconnect allowlist
@@ -141,7 +133,10 @@ impl MidiState {
 
                 // Handle disconnections
                 for controller_name in &known_controller_names {
-                    if disappeared_devices.contains(controller_name) {
+                    if disappeared_devices
+                        .iter()
+                        .any(|d| &d.name == controller_name)
+                    {
                         log::info!("MIDI controller disconnected: {controller_name}");
 
                         disconnect_device(&state, controller_name);
@@ -156,7 +151,7 @@ impl MidiState {
                     {
                         log::info!("Auto-reconnecting to MIDI controller: {controller_name}");
 
-                        match connect_midi_internal(&state, matching_device.clone()) {
+                        match connect_midi_internal(&state, (*matching_device).clone()) {
                             Ok(()) => {
                                 state.emit_connection_status(controller_name, true);
                             }
@@ -169,7 +164,7 @@ impl MidiState {
                     }
                 }
 
-                known_devices = current_device_names;
+                known_devices = current_devices;
             }
 
             // Sleep for a short interval before checking again
@@ -195,14 +190,50 @@ impl MidiState {
 pub fn list_midi_inputs() -> Result<Vec<MidiPortCandidate>, String> {
     let midi_input = MidiInput::new("DMX Controller App MIDI Input").map_err(|e| e.to_string())?;
 
-    midi_input
+    let ports = midi_input
         .ports()
         .into_iter()
         .map(|p| {
-            midi_input
-                .port_name(&p)
-                .map_err(|e| e.to_string())
-                .map(|name| MidiPortCandidate { id: p.id(), name })
+            let port_name = midi_input.port_name(&p).map_err(|e| e.to_string())?;
+            Ok((p.id(), port_name))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    Ok(name_candidates(ports))
+}
+
+/// Strips the ` client:port` address that ALSA port names end with. The kernel
+/// reassigns it on replug, so it can't be part of a controller's saved identity.
+fn stable_port_name(port_name: &str) -> &str {
+    let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+
+    match port_name.rsplit_once(' ') {
+        Some((name, address))
+            if address
+                .split_once(':')
+                .is_some_and(|(client, port)| is_number(client) && is_number(port)) =>
+        {
+            name
+        }
+        _ => port_name,
+    }
+}
+
+/// Numbers identical controllers (`Name`, `Name #2`, ...) so each keeps its own bindings.
+fn name_candidates(ports: Vec<(String, String)>) -> Vec<MidiPortCandidate> {
+    let mut name_counts: HashMap<String, usize> = HashMap::new();
+
+    ports
+        .into_iter()
+        .map(|(id, port_name)| {
+            let name = stable_port_name(&port_name);
+            let count = name_counts.entry(name.to_string()).or_default();
+            *count += 1;
+            let name = match *count {
+                1 => name.to_string(),
+                n => format!("{name} #{n}"),
+            };
+            MidiPortCandidate { id, name }
         })
         .collect()
 }
@@ -216,19 +247,12 @@ fn connect_midi_internal(state: &MidiState, candidate: MidiPortCandidate) -> Res
     // Create MIDI input and find the port
     let midi_input = MidiInput::new("DMX Controller App MIDI Input").map_err(|e| e.to_string())?;
 
-    let input_ports = midi_input.ports();
-    let input_port = input_ports
-        .iter()
-        .find(|p| {
-            midi_input
-                .port_name(p)
-                .is_ok_and(|name| name == candidate.name)
-        })
-        .ok_or_else(|| {
-            let name = &candidate.name;
-            format!("Input port '{name}' not found")
-        })?
-        .clone();
+    let input_port = midi_input
+        .find_port_by_id(candidate.id)
+        .ok_or_else(|| format!("Input port '{}' not found", candidate.name))?;
+    let port_name = midi_input
+        .port_name(&input_port)
+        .map_err(|e| e.to_string())?;
 
     // Capture device name, input state, and beat sampler for the MIDI callback
     let device_name_for_callback = candidate.name.clone();
@@ -262,11 +286,10 @@ fn connect_midi_internal(state: &MidiState, candidate: MidiPortCandidate) -> Res
         Arc::new(StdMutex::new(None));
 
     let output_ports = midi_output.ports();
-    if let Some(output_port) = output_ports.iter().find(|p| {
-        midi_output
-            .port_name(p)
-            .is_ok_and(|name| name == candidate.name)
-    }) && let Ok(conn) = midi_output.connect(output_port, "dmx-controller-output")
+    if let Some(output_port) = output_ports
+        .iter()
+        .find(|p| midi_output.port_name(p).is_ok_and(|name| name == port_name))
+        && let Ok(conn) = midi_output.connect(output_port, "dmx-controller-output")
     {
         let mut out = output_connection
             .lock()
@@ -357,7 +380,11 @@ fn output_midi_state_for_device(
 
     for (channel, value) in midi_output {
         match parse_channel_address(&channel) {
-            Ok(channel_address) => output_value(connection, channel_address, value),
+            Ok(channel_address) => {
+                for message in encode_output(channel_address, value) {
+                    let _ = connection.send(&message);
+                }
+            }
             Err(e) => log::error!("Skipping MIDI output for '{device_name}': {e}"),
         }
     }
@@ -372,27 +399,28 @@ fn parse_channel_address(channel: &str) -> Result<[u8; 2], String> {
     match address {
         (Some(command), Some(data), None) => match (command.parse(), data.parse()) {
             (Ok(command), Ok(data)) => Ok([command, data]),
-            _ => Err(format!("channel address '{channel}' is not a pair of bytes")),
+            _ => Err(format!(
+                "channel address '{channel}' is not a pair of bytes"
+            )),
         },
         _ => Err(format!("channel address '{channel}' is not a pair")),
     }
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn output_value(conn: &mut MidiOutputConnection, channel: [u8; 2], value: f64) {
+fn encode_output([command, data1]: [u8; 2], value: f64) -> Vec<[u8; 3]> {
     // CCs 0-31 support 14-bit resolution with LSB at CC+32
-    if channel[1] < 32 {
+    if (176..192).contains(&command) && data1 < 32 {
         // 14-bit mode: map to 0-16383, split into MSB (bits 7-13) and LSB (bits 0-6)
         let value_14bit = (value.clamp(0.0, 1.0) * 16383.0).round() as u16;
         let msb = (value_14bit >> 7) as u8;
         let lsb = (value_14bit & 0x7F) as u8;
 
-        let _ = conn.send(&[channel[0], channel[1], msb]);
-        let _ = conn.send(&[channel[0], channel[1] + 32, lsb]);
+        vec![[command, data1, msb], [command, data1 + 32, lsb]]
     } else {
         // 7-bit mode: map to 0-127
         let value_7bit = (value.clamp(0.0, 1.0) * 127.0).round() as u8;
-        let _ = conn.send(&[channel[0], channel[1], value_7bit]);
+        vec![[command, data1, value_7bit]]
     }
 }
 
@@ -477,9 +505,6 @@ fn parse_midi_message(
         // Control Change - handle MSB/LSB for 14-bit values
         if data1 < 32 {
             // MSB (0-31) - 14-bit resolution with paired LSB at CC+32
-            let msb_buffer = input_state.get_msb_buffer(device_name);
-            msb_buffer.insert(data1, data2);
-
             let lsb_buffer = input_state.get_lsb_buffer(device_name);
             let lsb = lsb_buffer.get(&(data1 + 32)).copied().unwrap_or(0);
 
@@ -488,16 +513,13 @@ fn parse_midi_message(
             value = (f64::from(combined) / 16383.0).clamp(0.0, 1.0);
             cct = Some(ControlCommandType::Msb);
         } else if (32..64).contains(&data1) {
-            // LSB (32-63) - 14-bit resolution paired with MSB at CC-32
+            // LSB (32-63) for the MSB at CC-32. 14-bit inputs are bound by their MSB, so a
+            // binding on this channel means the device uses it as a standalone 7-bit fader.
+            // MSB is often sent before LSB values so it will be bound first.
             let lsb_buffer = input_state.get_lsb_buffer(device_name);
             lsb_buffer.insert(data1, data2);
 
-            let msb_buffer = input_state.get_msb_buffer(device_name);
-            let msb = msb_buffer.get(&(data1 - 32)).copied().unwrap_or(0);
-
-            // 14-bit value: (MSB << 7) | LSB, range 0-16383
-            let combined = (u16::from(msb) << 7) | u16::from(data2);
-            value = (f64::from(combined) / 16383.0).clamp(0.0, 1.0);
+            value /= 127.0;
             cct = Some(ControlCommandType::Lsb);
         } else {
             // Standard 7-bit CC (64-127)
@@ -541,5 +563,93 @@ fn handle_action_result(
         if result.modified {
             events.project_updated();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOTE_ON: u8 = 144;
+    const CONTROL_CHANGE: u8 = 176;
+
+    fn assert_fader_value(result: (f64, Option<ControlCommandType>), expected: f64) {
+        let (value, cct) = result;
+        assert!(
+            (value - expected).abs() < 1e-9,
+            "expected {expected}, got {value}"
+        );
+        assert!(cct.is_some(), "expected a fader input");
+    }
+
+    #[test]
+    fn only_low_control_changes_are_sent_as_14_bit_pairs() {
+        assert_eq!(encode_output([NOTE_ON, 5], 1.0), [[NOTE_ON, 5, 127]]);
+        assert_eq!(
+            encode_output([CONTROL_CHANGE, 48], 1.0),
+            [[CONTROL_CHANGE, 48, 127]]
+        );
+        assert_eq!(
+            encode_output([CONTROL_CHANGE, 16], 1.0),
+            [[CONTROL_CHANGE, 16, 127], [CONTROL_CHANGE, 48, 127]]
+        );
+    }
+
+    #[test]
+    fn stable_port_name_strips_only_alsa_addresses() {
+        for (port_name, expected) in [
+            (
+                "APC mini mk2:APC mini mk2 Control 32:0",
+                "APC mini mk2:APC mini mk2 Control",
+            ),
+            ("APC mini mk2 Control", "APC mini mk2 Control"),
+            ("Launchpad 2", "Launchpad 2"),
+            ("Synth A:1", "Synth A:1"),
+            ("", ""),
+        ] {
+            assert_eq!(stable_port_name(port_name), expected);
+        }
+    }
+
+    #[test]
+    fn identical_controllers_get_distinct_stable_names() {
+        let names: Vec<String> = name_candidates(vec![
+            ("32:0".to_string(), "APC 32:0".to_string()),
+            ("36:0".to_string(), "APC 36:0".to_string()),
+            ("40:0".to_string(), "Other 40:0".to_string()),
+        ])
+        .into_iter()
+        .map(|candidate| candidate.name)
+        .collect();
+
+        assert_eq!(names, ["APC", "APC #2", "Other"]);
+    }
+
+    #[test]
+    fn standalone_fader_in_lsb_range_uses_full_range() {
+        let mut state = MidiInputState::new();
+
+        for (data, expected) in [(0, 0.0), (127, 1.0)] {
+            assert_fader_value(
+                parse_midi_message(CONTROL_CHANGE, 48, data, "APC mini", &mut state),
+                expected,
+            );
+        }
+    }
+
+    #[test]
+    fn msb_combines_with_buffered_lsb() {
+        let mut state = MidiInputState::new();
+
+        parse_midi_message(CONTROL_CHANGE, 48, 127, "14-bit", &mut state);
+
+        assert_fader_value(
+            parse_midi_message(CONTROL_CHANGE, 16, 127, "14-bit", &mut state),
+            1.0,
+        );
+        assert_fader_value(
+            parse_midi_message(CONTROL_CHANGE, 16, 0, "14-bit", &mut state),
+            127.0 / 16383.0,
+        );
     }
 }

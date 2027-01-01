@@ -169,6 +169,11 @@ function ControllerBindingModal({
         _value: number,
         cct: ControlCommandType,
       ) => {
+        // 14-bit inputs are bound by their MSB, so keep waiting for it.
+        if (cct === 'lsb') {
+          return;
+        }
+
         // Type validation
         if (cct != null && requiredType === 'button') {
           setError('Input must be a button!');
@@ -217,15 +222,13 @@ function ControllerBindingModal({
         }
 
         // Add the binding
-        if (cct == null || cct == 'msb') {
-          // Set the inputType based on the controller input type
-          const bindingToAssign = clone(InputBindingSchema, action);
-          bindingToAssign.inputType =
-            cct == null ? InputType.BINARY : InputType.CONTINUOUS;
-          assignAction(project, bindingId, channel, bindingToAssign);
-          save('Add MIDI binding.');
-          setIsAddingBinding(false);
-        }
+        // Set the inputType based on the controller input type
+        const bindingToAssign = clone(InputBindingSchema, action);
+        bindingToAssign.inputType =
+          cct == null ? InputType.BINARY : InputType.CONTINUOUS;
+        assignAction(project, bindingId, channel, bindingToAssign);
+        save('Add MIDI binding.');
+        setIsAddingBinding(false);
 
         removeListener(listener);
       };

@@ -27,7 +27,7 @@ import styles from './ControllerContext.module.css';
 import { ProjectContext } from './ProjectContext';
 
 export type ControllerChannel = string;
-export type ControlCommandType = 'msb' | 'lsb' | null;
+export type ControlCommandType = 'msb' | 'lsb' | '7-bit' | null;
 
 interface ConnectedDevice {
   name: string;
@@ -227,8 +227,16 @@ export function ControllerProvider({
           controlCommandType = 'msb';
         } else if (data[1] > 31 && data[1] < 64) {
           lsbBuffer.set(data[1], data[2]);
-          value = (msbBuffer.get(data[1] - 32) || 0) + data[2] / 127;
-          controlCommandType = 'lsb';
+          const msb = msbBuffer.get(data[1] - 32);
+          if (msb === undefined) {
+            // Some devices put standalone 7-bit faders in the LSB range. By
+            // convention 14-bit devices send the MSB first, so an LSB with no
+            // MSB before it is most likely one of those.
+            controlCommandType = '7-bit';
+          } else {
+            value = msb + data[2] / 127;
+            controlCommandType = 'lsb';
+          }
         }
         value /= 127;
       } else {
