@@ -11,6 +11,7 @@ import { AudioInputProvider } from './contexts/AudioInputContext';
 import { BeatProvider } from './contexts/BeatContext';
 import { ClipboardProvider } from './contexts/ClipboardContext';
 import { ControllerProvider } from './contexts/ControllerContext';
+import { DialogContainerProvider } from './contexts/DialogContainerContext';
 import { ProjectProvider } from './contexts/ProjectContext';
 import { ShortcutProvider } from './contexts/ShortcutContext';
 import './system_interfaces/visualizer';
@@ -41,20 +42,22 @@ root.render(
     <Clickwrap>
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[initialPath]}>
-          <ShortcutProvider>
-            <ProjectProvider>
-              <ClipboardProvider>
-                <BeatProvider>
-                  <AudioInputProvider>
-                    <ControllerProvider>
-                      <PersistLocation />
-                      <AppRoutes />
-                    </ControllerProvider>
-                  </AudioInputProvider>
-                </BeatProvider>
-              </ClipboardProvider>
-            </ProjectProvider>
-          </ShortcutProvider>
+          <DialogContainerProvider>
+            <ShortcutProvider>
+              <ProjectProvider>
+                <ClipboardProvider>
+                  <BeatProvider>
+                    <AudioInputProvider>
+                      <ControllerProvider>
+                        <PersistLocation />
+                        <AppRoutes />
+                      </ControllerProvider>
+                    </AudioInputProvider>
+                  </BeatProvider>
+                </ClipboardProvider>
+              </ProjectProvider>
+            </ShortcutProvider>
+          </DialogContainerProvider>
         </MemoryRouter>
       </QueryClientProvider>
     </Clickwrap>

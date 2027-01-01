@@ -1,9 +1,4 @@
-import { create } from '@bufbuild/protobuf';
-import {
-  InputBindingSchema,
-  InputType,
-} from '@dmx-controller/proto/controller_pb';
-import { JSX, useContext, useEffect, useMemo, useRef } from 'react';
+import { JSX, useContext, useEffect, useRef } from 'react';
 import { BiPulse } from 'react-icons/bi';
 
 import { BeatContext } from '../contexts/BeatContext';
@@ -13,7 +8,6 @@ import { getBeatTSync } from '../wasm/engine';
 
 import clsx from 'clsx';
 import { useShortcuts } from '../contexts/ShortcutContext';
-import { ControllerConnection } from './ControllerConnection';
 import { NumberInput } from './Input';
 import styles from './LiveBeat.module.css';
 
@@ -49,42 +43,6 @@ export function LiveBeat({ className }: LiveBeatProps): JSX.Element {
     [addBeatSample],
   );
 
-  const beatMatchAction = useMemo(
-    () =>
-      create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      }),
-    [],
-  );
-
-  const setTempoAction = useMemo(
-    () =>
-      create(InputBindingSchema, {
-        inputType: InputType.CONTINUOUS,
-        action: {
-          case: 'setTempo',
-          value: {},
-        },
-      }),
-    [],
-  );
-
-  const firstBeatAction = useMemo(
-    () =>
-      create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'firstBeat',
-          value: {},
-        },
-      }),
-    [],
-  );
-
   return (
     <div className={clsx(styles.liveBeat, className)}>
       <div
@@ -98,28 +56,6 @@ export function LiveBeat({ className }: LiveBeatProps): JSX.Element {
         mode="bpm"
         value={60_000 / (project.liveBeat!.lengthMs || NaN)}
         onFinalize={setBpm}
-      />
-
-      <ControllerConnection
-        title="Set BPM"
-        iconOnly={false}
-        context={{ type: 'live_page' }}
-        action={setTempoAction}
-        requiredType="slider"
-      />
-      <ControllerConnection
-        title="Set first beat"
-        iconOnly={false}
-        context={{ type: 'live_page' }}
-        action={firstBeatAction}
-        requiredType="button"
-      />
-      <ControllerConnection
-        title="Tap to learn"
-        iconOnly={false}
-        context={{ type: 'live_page' }}
-        action={beatMatchAction}
-        requiredType="button"
       />
     </div>
   );

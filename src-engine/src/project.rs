@@ -8,8 +8,7 @@ use crate::{
     palette::DEFAULT_COLOR_PALETTE,
     project_util::rand_id,
     proto::{
-        BeatMetadata, ControllerBindingsMap, ControllerMapping, FixtureDefinitions, Patch, Project,
-        ProjectUpdate, Scene,
+        BeatMetadata, ControllerBindings, FixtureDefinitions, Patch, Project, ProjectUpdate, Scene,
     },
 };
 
@@ -358,9 +357,6 @@ fn create_default_project() -> Result<Project, String> {
             color_palettes,
             active_color_palette: palette_id,
             color_palette_transition_duration_ms: 3000,
-            controller_bindings: Some(ControllerBindingsMap {
-                bindings: HashMap::new(),
-            }),
             ..Default::default()
         },
     );
@@ -393,13 +389,7 @@ fn create_default_project() -> Result<Project, String> {
             #[allow(clippy::cast_possible_truncation)]
             offset_ms: t,
         }),
-        controller_mapping: Some(ControllerMapping {
-            controller_to_binding: HashMap::new(),
-            binding_names: HashMap::new(),
-        }),
-        live_page_controller_bindings: Some(ControllerBindingsMap {
-            bindings: HashMap::new(),
-        }),
+        controller_bindings: Some(ControllerBindings::default()),
         ..Default::default()
     })
 }

@@ -1,462 +1,272 @@
-import { clone, create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import {
-  ColorPaletteAction,
-  ControllerBindingsMap,
-  ControllerBindingsMapSchema,
-  ControllerBindingsMap_ControllerBindingsSchema,
-  type InputBinding,
-  InputBindingSchema,
-  TileStrengthAction,
+  ControllerBindingsSchema,
+  ControllerBindings_BeatMatchIdSchema,
+  ControllerBindings_ColorPaletteIdSchema,
+  ControllerBindings_DeviceBindingSchema,
+  ControllerBindings_FirstBeatIdSchema,
+  type ControllerBindings_InputBinding,
+  ControllerBindings_InputBindingSchema,
+  ControllerBindings_SetTempoIdSchema,
+  ControllerBindings_TileStrengthIdSchema,
+  ControllerBindings_MidiChannel_InputType as InputType,
 } from '@dmx-controller/proto/controller_pb';
 import { type Project } from '@dmx-controller/proto/project_pb';
 
-import { ControllerChannel } from '../contexts/ControllerContext';
+import { randomUint64 } from '../util/numberUtils';
 
-/**
- * Compares two action bindings by their identity (ignoring behavioral modifiers like invert/hold).
- * Returns true if the actions represent the same logical action.
- */
-// TODO: Push this into Rust.
-function actionsEqual(a: InputBinding, b: InputBinding): boolean {
-  if (a.action.case !== b.action.case) {
-    return false;
+type InputBinding = ControllerBindings_InputBinding;
+
+/** Identifies the thing in the project that an input controls. */
+export type InputId = Extract<InputBinding['id'], { case: string }>;
+
+export type ControllerChannel = string;
+
+export interface IdentifiedBinding {
+  inputBindingId: string;
+  id: InputId;
+  channel: ControllerChannel;
+  type: InputType;
+  action: InputBinding['action'];
+}
+
+/** Inputs that can be bound and triggered regardless of the active scene. */
+export const GLOBAL_INPUTS: readonly InputId[] = [
+  { case: 'setTempoId', value: create(ControllerBindings_SetTempoIdSchema) },
+  { case: 'firstBeatId', value: create(ControllerBindings_FirstBeatIdSchema) },
+  { case: 'beatMatchId', value: create(ControllerBindings_BeatMatchIdSchema) },
+];
+
+export function tileStrengthId(sceneId: bigint, tileId: bigint): InputId {
+  return {
+    case: 'tileStrengthId',
+    value: create(ControllerBindings_TileStrengthIdSchema, { sceneId, tileId }),
+  };
+}
+
+export function colorPaletteId(sceneId: bigint, paletteId: bigint): InputId {
+  return {
+    case: 'colorPaletteId',
+    value: create(ControllerBindings_ColorPaletteIdSchema, {
+      sceneId,
+      paletteId,
+    }),
+  };
+}
+
+/** Two IDs refer to the same input exactly when their keys are equal. */
+export function inputIdKey(id: InputId): string {
+  switch (id.case) {
+    case 'beatMatchId':
+    case 'firstBeatId':
+    case 'setTempoId':
+      return id.case;
+    case 'tileStrengthId':
+      return `${id.case}:${id.value.sceneId}:${id.value.tileId}`;
+    case 'colorPaletteId':
+      return `${id.case}:${id.value.sceneId}:${id.value.paletteId}`;
   }
+}
 
-  switch (a.action.case) {
-    case 'tileStrength': {
-      const aValue = a.action.value as TileStrengthAction;
-      const bValue = b.action.value as TileStrengthAction;
-      return aValue.tileId === bValue.tileId;
+/** The scene that must be active for the input to apply, or `null` if it always does. */
+export function inputSceneId(id: InputId): bigint | null {
+  switch (id.case) {
+    case 'beatMatchId':
+    case 'firstBeatId':
+    case 'setTempoId':
+      return null;
+    case 'tileStrengthId':
+    case 'colorPaletteId':
+      return id.value.sceneId;
+  }
+}
+
+export function inputName(project: Project, id: InputId): string {
+  switch (id.case) {
+    case 'beatMatchId':
+      return 'Tap to learn beat';
+    case 'firstBeatId':
+      return 'Set first beat';
+    case 'setTempoId':
+      return 'Set BPM';
+    case 'tileStrengthId': {
+      const { sceneId, tileId } = id.value;
+      const tile = project.scenes[sceneId.toString()]?.tileMap.find(
+        (t) => t.id === tileId,
+      )?.tile;
+      return `Strength of tile "${tile?.name ?? 'Unknown'}"`;
     }
-    case 'colorPalette': {
-      const aValue = a.action.value as ColorPaletteAction;
-      const bValue = b.action.value as ColorPaletteAction;
-      return aValue.paletteId === bValue.paletteId;
-    }
-    case 'beatMatch':
-    case 'firstBeat':
-    case 'setTempo':
-      // These actions have no identity fields
-      return true;
-    case undefined:
-      return true;
-  }
-}
-
-/**
- * Represents a location in the binding hierarchy.
- */
-export type BindingContext =
-  { type: 'live_page' } | { type: 'scene'; sceneId: bigint };
-
-export function contextName(project: Project, context: BindingContext) {
-  switch (context.type) {
-    case 'live_page':
-      return 'Live page';
-    case 'scene':
-      return `Scene "${project.scenes[context.sceneId.toString()].name}"`;
-    default:
-      throw Error('Unknown context type: ' + JSON.stringify(context));
-  }
-}
-
-/**
- * Gets or creates the ControllerBindingsMap for a given context.
- */
-function getOrCreateBindingsMap(
-  project: Project,
-  context: BindingContext,
-): ControllerBindingsMap {
-  switch (context.type) {
-    case 'live_page':
-      if (!project.livePageControllerBindings) {
-        project.livePageControllerBindings = create(
-          ControllerBindingsMapSchema,
-          {
-            bindings: {},
-          },
-        );
-      }
-      return project.livePageControllerBindings;
-    case 'scene':
-      const scene = project.scenes[context.sceneId.toString()];
-      if (!scene) {
-        throw Error(`Scene ${context.sceneId} not found`);
-      }
-      if (!scene.controllerBindings) {
-        scene.controllerBindings = create(ControllerBindingsMapSchema, {
-          bindings: {},
-        });
-      }
-      return scene.controllerBindings;
-  }
-}
-
-/**
- * Gets the bindings map for a given context or returns `undefined` if none is present yet.
- */
-function getBindingsMap(
-  project: Project,
-  context: BindingContext,
-): ControllerBindingsMap['bindings'] | undefined {
-  switch (context.type) {
-    case 'live_page':
-      return project.livePageControllerBindings?.bindings;
-    case 'scene':
-      const scene = project.scenes[context.sceneId.toString()];
-      if (!scene) {
-        throw Error(`Scene ${context.sceneId} not found`);
-      }
-      return scene.controllerBindings?.bindings;
-  }
-}
-
-/**
- * Gets the ControllerBindings for a given context, creating if necessary.
- */
-function getOrCreateBindings(
-  project: Project,
-  context: BindingContext,
-  bindingId: bigint,
-) {
-  const bindingsMap = getOrCreateBindingsMap(project, context).bindings;
-  const key = bindingId.toString();
-
-  if (!bindingsMap[key]) {
-    bindingsMap[key] = create(ControllerBindingsMap_ControllerBindingsSchema, {
-      bindings: {},
-    });
-  }
-  return bindingsMap[key];
-}
-
-/**
- * Gets all ancestor contexts for a given context (for upward traversal).
- * Returns contexts from immediate parent to root.
- */
-function getAncestorContexts(context: BindingContext): BindingContext[] {
-  const ancestors: BindingContext[] = [];
-
-  switch (context.type) {
-    case 'live_page':
-      // Top of hierarchy - no ancestors
-      return [];
-    case 'scene':
-      // Scenes inherit from global
-      ancestors.push({ type: 'live_page' });
-      return ancestors;
-  }
-}
-
-/**
- * Gets all child contexts for a given context (for downward traversal).
- */
-function getAllChildContexts(
-  project: Project,
-  context: BindingContext,
-): BindingContext[] {
-  switch (context.type) {
-    case 'live_page':
-      // All scenes are children of global
-      return Object.keys(project.scenes).map((sceneId) => ({
-        type: 'scene' as const,
-        sceneId: BigInt(sceneId),
-      }));
-    case 'scene':
-      return []; // Scenes have no children (yet)
-  }
-}
-
-/**
- * Determines the appropriate storage context for a binding based on its action type.
- */
-function getStorageContext(
-  binding: InputBinding,
-  currentSceneId: bigint,
-): BindingContext {
-  switch (binding.action.case) {
-    case 'beatMatch':
-    case 'firstBeat':
-    case 'setTempo':
-      return { type: 'live_page' };
-    case 'colorPalette':
-    case 'tileStrength':
-      return { type: 'scene', sceneId: currentSceneId };
-    default:
-      throw Error(
-        'Unrecognized controller action binding: ' + binding.action.case,
+    case 'colorPaletteId': {
+      const { sceneId, paletteId } = id.value;
+      const palette = project.scenes[sceneId.toString()]?.colorPalettes.find(
+        (p) => p.id === paletteId,
       );
+      return `Switch to palette "${palette?.name ?? 'Unknown'}"`;
+    }
   }
 }
 
-/**
- * Looks up a binding in the hierarchy, starting from current context and traversing up to parents.
- */
-export function findBinding(
+export function inputContextName(project: Project, id: InputId): string {
+  const sceneId = inputSceneId(id);
+  if (sceneId === null) {
+    return 'Global';
+  }
+  return `Scene "${project.scenes[sceneId.toString()]?.name ?? 'Unknown'}"`;
+}
+
+/** The only type of control the input accepts, or `null` if it accepts any. */
+export function requiredInputType(id: InputId): InputType | null {
+  switch (id.case) {
+    case 'beatMatchId':
+    case 'firstBeatId':
+      return InputType.BINARY;
+    case 'setTempoId':
+      return InputType.CONTINUOUS;
+    case 'tileStrengthId':
+    case 'colorPaletteId':
+      return null;
+  }
+}
+
+function defaultAction(id: InputId) {
+  switch (id.case) {
+    case 'beatMatchId':
+      return { case: 'beatMatchAction' as const, value: {} };
+    case 'firstBeatId':
+      return { case: 'firstBeatAction' as const, value: {} };
+    case 'setTempoId':
+      return { case: 'setTempoAction' as const, value: {} };
+    case 'tileStrengthId':
+      return { case: 'tileStrengthAction' as const, value: {} };
+    case 'colorPaletteId':
+      return { case: 'colorPaletteAction' as const, value: {} };
+  }
+}
+
+/** Returns the binding ID for a device, registering the device if it's new. */
+export function getOrCreateDeviceBindingId(
   project: Project,
-  bindingId: bigint,
+  deviceName: string,
+): { deviceBindingId: bigint; created: boolean } {
+  project.controllerBindings ??= create(ControllerBindingsSchema);
+  const { deviceNameToBinding, deviceBindings } = project.controllerBindings;
+
+  const existing = deviceNameToBinding[deviceName];
+  if (existing !== undefined) {
+    return { deviceBindingId: existing, created: false };
+  }
+
+  const deviceBindingId = randomUint64();
+  deviceNameToBinding[deviceName] = deviceBindingId;
+  deviceBindings[deviceBindingId.toString()] = create(
+    ControllerBindings_DeviceBindingSchema,
+  );
+  return { deviceBindingId, created: true };
+}
+
+/** Returns every binding for a device, including those for inactive scenes. */
+export function getDeviceBindings(
+  project: Project,
+  deviceBindingId: bigint,
+): IdentifiedBinding[] {
+  const inputBindings =
+    project.controllerBindings?.deviceBindings[deviceBindingId.toString()]
+      ?.inputBindings ?? {};
+
+  return Object.entries(inputBindings)
+    .flatMap(([inputBindingId, { binding, id, action }]) =>
+      binding.case === 'midiChannel' && id.case !== undefined
+        ? [
+            {
+              inputBindingId,
+              id,
+              channel: binding.value.channelId,
+              type: binding.value.type,
+              action,
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) => a.channel.localeCompare(b.channel));
+}
+
+/** Returns the bindings on a channel that can be active at the same time as `id`. */
+export function findOverlappingBindings(
+  project: Project,
+  deviceBindingId: bigint,
   channel: ControllerChannel,
-  startContext: BindingContext,
-): InputBinding | null {
-  const key = bindingId.toString();
-
-  // Check current context first
-  const bindingsMap = getBindingsMap(project, startContext);
-  if (bindingsMap) {
-    const binding = bindingsMap[key]?.bindings[channel];
-    if (binding) {
-      return binding;
-    }
-  }
-
-  // Then check all ancestor contexts
-  const ancestors = getAncestorContexts(startContext);
-  for (const ancestorContext of ancestors) {
-    const ancestorBindingsMap = getBindingsMap(project, ancestorContext);
-    if (!ancestorBindingsMap) {
-      continue;
-    }
-    const ancestorBinding = ancestorBindingsMap[key]?.bindings[channel];
-    if (ancestorBinding) {
-      return ancestorBinding;
-    }
-  }
-
-  return null;
+  id: InputId,
+): IdentifiedBinding[] {
+  const sceneId = inputSceneId(id);
+  return getDeviceBindings(project, deviceBindingId).filter((b) => {
+    const otherSceneId = inputSceneId(b.id);
+    return (
+      b.channel === channel &&
+      (sceneId === null || otherSceneId === null || sceneId === otherSceneId)
+    );
+  });
 }
 
 /**
- * Assigns an action to a controller channel.
- * Allows multiple channels to have the same action.
- * Removes any existing binding on this specific channel from the active scene's context hierarchy.
+ * Binds a channel to an input, replacing whatever the channel already triggers
+ * in the same context. Other channels bound to the same input are kept.
  */
-export function assignAction(
+export function bindChannel(
   project: Project,
-  bindingId: bigint,
+  deviceBindingId: bigint,
   channel: ControllerChannel,
-  binding: InputBinding,
-) {
-  const clonedBinding = clone(InputBindingSchema, binding);
-
-  // Determine where to store the binding based on action type
-  const storageContext = getStorageContext(clonedBinding, project.activeScene);
-
-  // Delete the old binding
-  deleteAction(project, bindingId, channel);
-
-  // Assign the new binding
-  const bindings = getOrCreateBindings(project, storageContext, bindingId);
-  bindings.bindings[channel] = clonedBinding;
-}
-
-/**
- * Returns `true` if the supplied action already exists in the project mapped to any controller channel.
- * Checks the context where the binding would be stored, plus all parent and child contexts.
- */
-export function hasAction(
-  project: Project,
-  bindingId: bigint,
-  binding: InputBinding,
-): boolean {
-  // Determine where this binding would be stored
-  const storageContext = getStorageContext(binding, project.activeScene);
-
-  const contextsToCheck = [
-    ...getAncestorContexts(storageContext),
-    storageContext,
-    ...getAllChildContexts(project, storageContext),
-  ];
-
-  // Check all collected contexts for conflicts
-  for (const context of contextsToCheck) {
-    const bindingsMap = getBindingsMap(project, context);
-    if (!bindingsMap) {
-      continue;
-    }
-    const bindings = bindingsMap[bindingId.toString()]?.bindings;
-
-    if (bindings) {
-      for (const existingBinding of Object.values(bindings) as InputBinding[]) {
-        // Compare bindings ignoring behavioral modifiers (invert/hold)
-        if (actionsEqual(existingBinding, binding)) {
-          return true;
-        }
-      }
-    }
-  }
-
-  return false;
-}
-
-/**
- * Deletes a specific binding from a specific channel.
- * leaving other channels with the same action intact.
- */
-export function deleteAction(
-  project: Project,
-  bindingId: bigint,
-  channel: ControllerChannel,
+  type: InputType,
+  id: InputId,
 ): void {
-  // Check global bindings
-  const globalBindingsMap = project.livePageControllerBindings?.bindings;
-  const globalBindings = globalBindingsMap?.[bindingId.toString()]?.bindings;
-  if (globalBindings && globalBindings[channel]) {
-    delete globalBindings[channel];
-    return;
+  const device =
+    project.controllerBindings?.deviceBindings[deviceBindingId.toString()];
+  if (!device) {
+    throw new Error(`No controller bindings for device ${deviceBindingId}!`);
   }
 
-  // Check scene bindings
-  const scene = project.scenes[project.activeScene.toString()];
-  if (scene) {
-    const sceneBindingsMap = scene.controllerBindings?.bindings;
-    const sceneBindings = sceneBindingsMap?.[bindingId.toString()]?.bindings;
-    if (sceneBindings && sceneBindings[channel]) {
-      delete sceneBindings[channel];
-      return;
-    }
+  for (const { inputBindingId } of findOverlappingBindings(
+    project,
+    deviceBindingId,
+    channel,
+    id,
+  )) {
+    delete device.inputBindings[inputBindingId];
   }
+
+  device.inputBindings[randomUint64().toString()] = create(
+    ControllerBindings_InputBindingSchema,
+    {
+      binding: { case: 'midiChannel', value: { channelId: channel, type } },
+      id,
+      action: defaultAction(id),
+    },
+  );
 }
 
-/**
- * Deletes all controller bindings given a specific predicate.
- */
+export function deleteBinding(
+  project: Project,
+  deviceBindingId: bigint,
+  inputBindingId: string,
+): void {
+  const device =
+    project.controllerBindings?.deviceBindings[deviceBindingId.toString()];
+  delete device?.inputBindings[inputBindingId];
+}
+
+/** Deletes matching bindings from every device, including disconnected ones. */
 export function deleteBindings(
   project: Project,
-  predicate: (action: InputBinding['action']) => boolean,
+  predicate: (id: InputId) => boolean,
 ): void {
-  // Helper to clean bindings from a ControllerBindingsMap
-  const cleanBindingsMap = (bindingsMap: ControllerBindingsMap) => {
-    if (!bindingsMap?.bindings) {
-      return;
-    }
-
-    // Iterate through all controller IDs
-    for (const controllerBindings of Object.values(bindingsMap.bindings)) {
-      if (!controllerBindings || typeof controllerBindings !== 'object') {
-        continue;
-      }
-
-      const bindings = controllerBindings.bindings;
-      if (!bindings) {
-        continue;
-      }
-
-      // Find and delete channels with tileStrength actions matching this tileId
-      for (const [channel, binding] of Object.entries(bindings)) {
-        const inputBinding = binding as InputBinding;
-        if (predicate(inputBinding.action)) {
-          delete bindings[channel];
-        }
-      }
-    }
-  };
-
-  // Clean global bindings
-  if (project.livePageControllerBindings) {
-    cleanBindingsMap(project.livePageControllerBindings);
-  }
-
-  // Clean bindings in all scenes
-  for (const scene of Object.values(project.scenes)) {
-    if (scene.controllerBindings) {
-      cleanBindingsMap(scene.controllerBindings);
-    }
-  }
-}
-
-/**
- * Returns all channels across all controllers that have the given action bound.
- * Returns array of {bindingId, channel, context} triples.
- */
-export function getAllBindingsForAction(
-  project: Project,
-  binding: InputBinding,
-) {
-  const results: Array<{
-    bindingId: bigint;
-    channel: ControllerChannel;
-    context: BindingContext;
-  }> = [];
-
-  const storageContext = getStorageContext(binding, project.activeScene);
-
-  // Get all contexts to check (same logic as hasAction)
-  const contextsToCheck: BindingContext[] = [
-    ...getAncestorContexts(storageContext),
-    storageContext,
-    ...getAllChildContexts(project, storageContext),
-  ];
-
-  for (const context of contextsToCheck) {
-    const bindingsMap = getBindingsMap(project, context);
-    if (!bindingsMap) {
-      continue;
-    }
-
-    for (const [id, controllerBindings] of Object.entries(bindingsMap)) {
-      if (!controllerBindings?.bindings) {
-        continue;
-      }
-      for (const [channel, existingBinding] of Object.entries(
-        controllerBindings.bindings,
-      )) {
-        if (actionsEqual(existingBinding as InputBinding, binding)) {
-          results.push({
-            bindingId: BigInt(id),
-            channel,
-            context,
-          });
-        }
+  for (const device of Object.values(
+    project.controllerBindings?.deviceBindings ?? {},
+  )) {
+    for (const [inputBindingId, { id }] of Object.entries(
+      device.inputBindings,
+    )) {
+      if (id.case !== undefined && predicate(id)) {
+        delete device.inputBindings[inputBindingId];
       }
     }
   }
-
-  return results;
-}
-
-/**
- * Returns the description of an action mapped to a controller channel.
- */
-export function getActionDescription(
-  project: Project,
-  sceneId: bigint,
-  bindingId: bigint,
-  channel: ControllerChannel,
-) {
-  const scene = project.scenes[sceneId.toString()];
-  if (!scene) {
-    return null;
-  }
-
-  // Use the context hierarchy to find the binding
-  const context: BindingContext = { type: 'scene', sceneId };
-  const binding = findBinding(project, bindingId, channel, context);
-
-  if (binding) {
-    switch (binding.action.case) {
-      case 'beatMatch':
-        return 'Samples the beat during beat-matching.';
-      case 'firstBeat':
-        return 'Sets the first beat in a bar.';
-      case 'setTempo':
-        return 'Sets the absolute BPM.';
-      case 'colorPalette':
-        const paletteId = binding.action.value.paletteId;
-        const colorPaletteName = scene.colorPalettes.find(
-          (c) => c.id === paletteId,
-        )?.name;
-        return `Sets the color palette to ${colorPaletteName}.`;
-      case 'tileStrength':
-        const tileName = scene.tileMap.find(
-          (t) => t.id === (binding!.action.value as TileStrengthAction).tileId,
-        )?.tile?.name;
-        return `Modifies the strength of tile "${tileName}".`;
-      case undefined:
-        return null;
-      default:
-        throw Error('Unknown action type!');
-    }
-  }
-
-  return null;
 }

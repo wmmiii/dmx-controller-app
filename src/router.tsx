@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
-import { Route, Routes, useLocation } from 'react-router';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 
 import Index from './Index';
 import { AboutPage } from './pages/AboutPage';
 import AssetBrowserPage from './pages/AssetBrowserPage';
 import { AutopilotPage } from './pages/AutopilotPage';
-import { ControllerPage } from './pages/ControllerPage';
 import { LivePage } from './pages/LivePage';
 import ProjectPage from './pages/ProjectPage';
 import { TimecodedPage } from './pages/TimecodedPage';
@@ -42,10 +41,11 @@ export function AppRoutes() {
         <Route path="about" element={<AboutPage />} />
         <Route path="assets" element={<AssetBrowserPage />} />
         <Route path="autopilot" element={<AutopilotPage />} />
-        <Route path="controller" element={<ControllerPage />} />
         <Route path="project" element={<ProjectPage />} />
         <Route path="timecoded" element={<TimecodedPage />} />
         {patchRoutes}
+        {/* The persisted path may be a page that no longer exists. */}
+        <Route path="*" element={<Navigate to="/live" replace />} />
       </Route>
     </Routes>
   );

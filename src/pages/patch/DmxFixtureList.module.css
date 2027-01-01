@@ -52,13 +52,13 @@
 }
 
 .editor-wrapper {
-  height: 100vh;
+  height: 100cqh;
 }
 
 .editor {
   display: flex;
   flex-direction: column;
-  min-width: min(60em, 100vw);
+  min-width: min(60em, 100cqw);
   height: 100%;
 
   th,

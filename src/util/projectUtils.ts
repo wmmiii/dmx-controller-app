@@ -118,6 +118,6 @@ export function createNewProject() {
       [defaultPatchId.toString()]: { name: 'Default Patch', outputs: {} },
     },
     fixtureDefinitions: {},
-    controllerMapping: {},
+    controllerBindings: {},
   });
 }

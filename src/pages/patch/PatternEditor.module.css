@@ -1,7 +1,7 @@
 /* Fills the height so that only the table scrolls. */
 .pattern-editor-wrapper {
-  width: min(60em, 100vw);
-  height: 100vh;
+  width: min(60em, 100cqw);
+  height: 100cqh;
 }
 
 .pattern-editor {

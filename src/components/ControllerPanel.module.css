@@ -1,0 +1,81 @@
+.panel {
+  overflow: hidden;
+}
+
+.tabs {
+  box-sizing: border-box;
+  height: 100%;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--col-border);
+  border-left: 1px solid var(--col-border);
+}
+
+.contents {
+  position: absolute;
+  padding: var(--space-1);
+  overflow-y: auto;
+  inset: 0;
+}
+
+.input {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--col-border-lower);
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-0-5) var(--space-1);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.device {
+  margin-left: var(--space-1);
+  color: var(--col-text-dim);
+  font-size: var(--dim-text-size-sm);
+}
+
+.binding {
+  background-color: transparent;
+  transition: background-color 1s;
+
+  &.active {
+    background-color: var(--col-bg-active);
+    transition: background-color 0s;
+  }
+}
+
+.notice {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1);
+  color: var(--col-text-dim);
+}
+
+.warning {
+  padding: var(--space-0-5) var(--space-1);
+  color: var(--col-text-warning);
+}
+
+.all-bindings {
+  width: 100%;
+
+  th,
+  td {
+    padding: var(--space-0-5) var(--space-1) var(--space-0-5) 0;
+  }
+}
+
+.rebind {
+  padding: 0 var(--space-2);
+}

@@ -1,9 +1,5 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { ColorPaletteSchema } from '@dmx-controller/proto/color_pb';
-import {
-  InputBindingSchema,
-  InputType,
-} from '@dmx-controller/proto/controller_pb';
 import { type Project } from '@dmx-controller/proto/project_pb';
 import {
   SceneSchema,
@@ -14,14 +10,13 @@ import {
   Scene_Tile_LoopDetailsSchema,
   Scene_Tile_OneShotDetailsSchema,
 } from '@dmx-controller/proto/scene_pb';
-import { JSX, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { JSX, useContext, useEffect, useRef, useState } from 'react';
 import { BiPencil, BiPlus, BiTrash, BiX } from 'react-icons/bi';
 
 import { AudioControls } from '../components/AudioControls';
 import { AudioLevels } from '../components/AudioLevels';
 import { Button, IconButton } from '../components/Button';
 import { ClipboardControls } from '../components/ClipboardControls';
-import { ControllerConnection } from '../components/ControllerConnection';
 import { DurationInput } from '../components/Duration';
 import { EffectGroupEditor } from '../components/EffectGroupEditor';
 import { EditableText, NumberInput, TextInput } from '../components/Input';
@@ -32,10 +27,16 @@ import { Spacer } from '../components/Spacer';
 import { Tabs, TabsType } from '../components/Tabs';
 import { TileGrid } from '../components/TileGrid';
 import { Toggle } from '../components/Toggle';
-import { ControllerContext } from '../contexts/ControllerContext';
+import { useAvailableBindings } from '../contexts/ControllerContext';
 import { PaletteContext } from '../contexts/PaletteContext';
 import { ProjectContext } from '../contexts/ProjectContext';
-import { deleteBindings } from '../external_controller/externalController';
+import {
+  colorPaletteId,
+  deleteBindings,
+  inputIdKey,
+  inputSceneId,
+  tileStrengthId,
+} from '../external_controller/externalController';
 import { useRenderMode } from '../hooks/renderMode';
 import { activatePalette } from '../system_interfaces/project';
 import { DEFAULT_COLOR_PALETTE, comparePalettes } from '../util/colorUtil';
@@ -80,6 +81,11 @@ export function LivePage(): JSX.Element {
     },
     [project.activeScene],
   );
+
+  const paletteInputs = palettes.map((p) =>
+    colorPaletteId(project.activeScene, p.id),
+  );
+  useAvailableBindings(paletteInputs, [paletteInputs.map(inputIdKey).join()]);
 
   const body = (
     <div className={styles.body}>
@@ -135,16 +141,6 @@ export function LivePage(): JSX.Element {
           <PaletteSwatch
             key={String(palette.id)}
             palette={palette}
-            binding={{
-              action: create(InputBindingSchema, {
-                inputType: InputType.BINARY,
-                action: {
-                  case: 'colorPalette',
-                  value: { paletteId: palette.id },
-                },
-              }),
-              context: { type: 'scene', sceneId: project.activeScene },
-            }}
             active={scene.activeColorPalette === palette.id}
             edit={editPalette}
             onClick={() => activatePalette(project.activeScene, palette.id)}
@@ -159,6 +155,11 @@ export function LivePage(): JSX.Element {
               if (index < 0) {
                 return;
               }
+
+              const deletedKey = inputIdKey(
+                colorPaletteId(project.activeScene, palette.id),
+              );
+              deleteBindings(project, (id) => inputIdKey(id) === deletedKey);
 
               scene.colorPalettes.splice(index, 1);
               if (scene.activeColorPalette === palette.id) {
@@ -233,6 +234,7 @@ export function LivePage(): JSX.Element {
       ...(Object.keys(project.scenes).length > 1 && {
         deleteTitle: 'Delete scene',
         onDelete: () => {
+          deleteBindings(project, (id) => inputSceneId(id) === sceneId);
           delete project.scenes[sceneId.toString()];
           project.activeScene = BigInt(Object.keys(project.scenes)[0]);
           save(`Delete scene ${scene.name}.`);
@@ -268,7 +270,6 @@ export function LivePage(): JSX.Element {
             colorPalettes: scene.colorPalettes,
             activeColorPalette: scene.activeColorPalette,
             colorPaletteTransitionDurationMs: 3_000,
-            controllerBindings: { bindings: {} },
           });
           project.activeScene = newSceneId;
           save('Add new scene');
@@ -294,21 +295,12 @@ interface TileEditorProps {
 
 function TileEditor({ tileMap, onClose }: TileEditorProps) {
   const { project, save, update } = useContext(ProjectContext);
-  const { connectedDevices } = useContext(ControllerContext);
-  const [existingTile, setExistingTile] = useState<string | null>(null);
 
   const tile = tileMap.tile!;
 
-  const action = useMemo(
-    () =>
-      create(InputBindingSchema, {
-        inputType: InputType.CONTINUOUS,
-        action: {
-          case: 'tileStrength',
-          value: { tileId: tileMap.id },
-        },
-      }),
-    [tileMap.id],
+  useAvailableBindings(
+    [tileStrengthId(project.activeScene, tileMap.id)],
+    [project.activeScene, tileMap.id],
   );
 
   return (
@@ -353,12 +345,10 @@ function TileEditor({ tileMap, onClose }: TileEditorProps) {
               const index = tileMap.findIndex((c) => c.tile === tile);
               if (index > -1) {
                 // Clean up all controller bindings for this tile
-                deleteBindings(
-                  project,
-                  (action) =>
-                    action.case === 'tileStrength' &&
-                    action.value.tileId === tileMap[index].id,
+                const deletedKey = inputIdKey(
+                  tileStrengthId(project.activeScene, tileMap[index].id),
                 );
+                deleteBindings(project, (id) => inputIdKey(id) === deletedKey);
 
                 tileMap.splice(index, 1);
 
@@ -395,15 +385,6 @@ function TileEditor({ tileMap, onClose }: TileEditorProps) {
             }}
           />
         </div>
-        {connectedDevices.length > 0 && (
-          <div className={styles.row}>
-            <ControllerConnection
-              action={action}
-              context={{ type: 'scene', sceneId: project.activeScene }}
-              title="Strength"
-            />
-          </div>
-        )}
         <hr />
         <div className={styles.row}>
           <label>Audio reactivity</label>
@@ -545,14 +526,6 @@ function TileEditor({ tileMap, onClose }: TileEditorProps) {
         targetedEffects={tile.targetedEffects}
         name={tile.name}
       />
-      {existingTile && (
-        <Modal
-          title="Controller mapping error"
-          onClose={() => setExistingTile(null)}
-        >
-          This input is already mapped to {existingTile}.
-        </Modal>
-      )}
     </Modal>
   );
 }

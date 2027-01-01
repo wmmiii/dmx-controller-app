@@ -1,8 +1,9 @@
 import { Dialog } from '@base-ui/react';
 import clsx from 'clsx';
-import { JSX, useEffect, useRef, useState } from 'react';
+import { JSX, useContext, useEffect, useRef, useState } from 'react';
 import { BiX } from 'react-icons/bi';
 
+import { DialogContainerContext } from '../contexts/DialogContainerContext';
 import { useShortcuts } from '../contexts/ShortcutContext';
 import { IconButton } from './Button';
 import styles from './Modal.module.css';
@@ -16,6 +17,8 @@ interface ModalProps {
   bodyClass?: string;
   footer?: React.ReactNode;
   fullScreen?: boolean;
+  /** Covers the whole window, so nothing else can be used until it's resolved. */
+  blocking?: boolean;
 }
 
 export function Modal({
@@ -26,7 +29,9 @@ export function Modal({
   children,
   footer,
   fullScreen,
+  blocking = false,
 }: ModalProps): JSX.Element {
+  const { container } = useContext(DialogContainerContext);
   const mainWrapperRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLDivElement | null>(null);
@@ -69,13 +74,21 @@ export function Modal({
   );
 
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className={styles.wrapper} />
+    // The header and controller panel stay usable around non-blocking dialogs, so
+    // only the handlers below close it.
+    <Dialog.Root open modal={blocking} disablePointerDismissal>
+      <Dialog.Portal container={blocking ? undefined : container}>
+        <Dialog.Backdrop
+          className={clsx(styles.wrapper, { [styles.blocking]: blocking })}
+        />
         <Dialog.Popup
           className={clsx(
             styles.modal,
-            { [styles.fullScreen]: fullScreen, [styles.overflow]: overflow },
+            {
+              [styles.fullScreen]: fullScreen,
+              [styles.overflow]: overflow,
+              [styles.blocking]: blocking,
+            },
             className,
           )}
           initialFocus={() => {

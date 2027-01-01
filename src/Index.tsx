@@ -14,6 +14,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 
 import styles from './Index.module.css';
 import { Button, ControllerButton, IconButton } from './components/Button';
+import { ControllerPanel } from './components/ControllerPanel';
 import { DisplayVisualizer } from './components/DisplayVisualizer';
 import { DmxUniverseVisualizer } from './components/DmxUniverseVisualizer';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -22,14 +23,18 @@ import { Popover } from './components/Popover';
 import { Spacer } from './components/Spacer';
 import { WledVisualizer } from './components/WledVisualizer';
 import { ControllerContext } from './contexts/ControllerContext';
+import { DialogContainerContext } from './contexts/DialogContainerContext';
 import { ProjectContext } from './contexts/ProjectContext';
 import { redoProject, undoProject } from './system_interfaces/project';
 import { getActivePatch } from './util/projectUtils';
 import { sortedEntries } from './util/sortUtils';
 
 export default function Index(): JSX.Element {
-  const { connectedDevices, connect: connectMidi } =
+  const { connectedDevices, panelOpen, setPanelOpen } =
     useContext(ControllerContext);
+  const { setContainer: setDialogContainer } = useContext(
+    DialogContainerContext,
+  );
   const { project, downloadProject, openProject, newProject, undoState } =
     useContext(ProjectContext);
   const { pathname } = useLocation();
@@ -60,10 +65,6 @@ export default function Index(): JSX.Element {
     {
       title: 'Assets',
       onSelect: () => navigate('/assets'),
-    },
-    {
-      title: 'MIDI',
-      onSelect: () => navigate('/controller'),
     },
     { type: 'separator' },
     {
@@ -113,6 +114,7 @@ export default function Index(): JSX.Element {
           title="New Project"
           onClose={() => setShowNewProjectDialog(false)}
           bodyClass={styles.newProject}
+          blocking
           footer={
             <>
               <Button onClick={() => setShowNewProjectDialog(false)}>
@@ -238,12 +240,20 @@ export default function Index(): JSX.Element {
           title="Midi Controller"
           iconOnly={true}
           midiState={connectedDevices.length > 0 ? 'active' : 'inactive'}
-          onClick={connectMidi}
+          onClick={() => setPanelOpen((open) => !open)}
         />
       </header>
       <main>
         <ErrorBoundary>
-          <Outlet />
+          <div className={styles.content}>
+            <Outlet />
+            <div ref={setDialogContainer} className={styles.dialogs} />
+          </div>
+          <ControllerPanel
+            className={clsx(styles.controllerPanel, {
+              [styles.open]: panelOpen,
+            })}
+          />
         </ErrorBoundary>
       </main>
     </div>

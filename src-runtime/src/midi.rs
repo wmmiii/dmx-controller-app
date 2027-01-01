@@ -3,11 +3,9 @@ use crate::events::EventSink;
 use crate::util::{lock_or_recover, now_ms};
 use dmx_engine::{
     beat::UserBeatInput,
-    midi::{
-        ActionResult, ControlCommandType, calculate_midi_output, perform_action,
-    },
+    midi::{ActionResult, calculate_midi_output, perform_action},
     project,
-    proto::input_binding::Action::{BeatMatch, FirstBeat, SetTempo},
+    proto::controller_bindings::input_binding::Action,
 };
 use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::{Deserialize, Serialize};
@@ -15,6 +13,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use tokio::sync::oneshot;
+
+const INPUT_CLIENT_NAME: &str = "DMX Controller App MIDI Input";
+const OUTPUT_CLIENT_NAME: &str = "DMX Controller App MIDI Output";
 
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 pub struct MidiPortCandidate {
@@ -119,15 +120,15 @@ impl MidiState {
                     .filter(|device| !current_devices.contains(device))
                     .collect();
 
-                // Use controller_to_binding keys as the auto-reconnect allowlist
+                // Use device_name_to_binding keys as the auto-reconnect allowlist
                 let known_controller_names: Vec<String> = project::with_project(|p| {
-                    Ok(p.controller_mapping
+                    Ok(p.controller_bindings
                         .as_ref()
-                        .map(|cm| cm.controller_to_binding.keys().cloned().collect())
+                        .map(|cb| cb.device_name_to_binding.keys().cloned().collect())
                         .unwrap_or_default())
                 })
                 .unwrap_or_else(|e| {
-                    log::error!("Failed to read controller mappings, skipping reconnect: {e}");
+                    log::error!("Failed to read controller bindings, skipping reconnect: {e}");
                     Vec::new()
                 });
 
@@ -188,7 +189,7 @@ impl MidiState {
 }
 
 pub fn list_midi_inputs() -> Result<Vec<MidiPortCandidate>, String> {
-    let midi_input = MidiInput::new("DMX Controller App MIDI Input").map_err(|e| e.to_string())?;
+    let midi_input = MidiInput::new(INPUT_CLIENT_NAME).map_err(|e| e.to_string())?;
 
     let ports = midi_input
         .ports()
@@ -220,11 +221,13 @@ fn stable_port_name(port_name: &str) -> &str {
 }
 
 /// Numbers identical controllers (`Name`, `Name #2`, ...) so each keeps its own bindings.
+/// Skips this app's own output ports, which ALSA lists as inputs while a controller is connected.
 fn name_candidates(ports: Vec<(String, String)>) -> Vec<MidiPortCandidate> {
     let mut name_counts: HashMap<String, usize> = HashMap::new();
 
     ports
         .into_iter()
+        .filter(|(_, port_name)| !port_name.starts_with(OUTPUT_CLIENT_NAME))
         .map(|(id, port_name)| {
             let name = stable_port_name(&port_name);
             let count = name_counts.entry(name.to_string()).or_default();
@@ -245,7 +248,7 @@ fn connect_midi_internal(state: &MidiState, candidate: MidiPortCandidate) -> Res
     disconnect_device(state, &candidate.name);
 
     // Create MIDI input and find the port
-    let midi_input = MidiInput::new("DMX Controller App MIDI Input").map_err(|e| e.to_string())?;
+    let midi_input = MidiInput::new(INPUT_CLIENT_NAME).map_err(|e| e.to_string())?;
 
     let input_port = midi_input
         .find_port_by_id(candidate.id)
@@ -279,8 +282,7 @@ fn connect_midi_internal(state: &MidiState, candidate: MidiPortCandidate) -> Res
         .map_err(|e| e.to_string())?;
 
     // Try to find and connect to matching output port
-    let midi_output =
-        MidiOutput::new("DMX Controller App MIDI Output").map_err(|e| e.to_string())?;
+    let midi_output = MidiOutput::new(OUTPUT_CLIENT_NAME).map_err(|e| e.to_string())?;
 
     let output_connection: Arc<StdMutex<Option<MidiOutputConnection>>> =
         Arc::new(StdMutex::new(None));
@@ -442,15 +444,15 @@ fn process_midi_input(
 
     // Get binding ID for this device
     let Ok(Some(binding_id)) = project::with_project(|p| {
-        Ok(p.controller_mapping
+        Ok(p.controller_bindings
             .as_ref()
-            .and_then(|cm| cm.controller_to_binding.get(device_name).copied()))
+            .and_then(|cb| cb.device_name_to_binding.get(device_name).copied()))
     }) else {
         return;
     };
 
     // Parse MIDI message and calculate value
-    let (value, cct) = {
+    let value = {
         let Ok(mut input_state_guard) = input_state.lock() else {
             return;
         };
@@ -461,8 +463,8 @@ fn process_midi_input(
     let channel = format!("{command}, {data1}");
     let t = now_ms();
 
-    // Perform the action
-    match perform_action(binding_id, &channel, value, cct, t) {
+    // Perform every action bound to this input
+    match perform_action(binding_id, &channel, value, t) {
         Ok(action_result) => {
             handle_action_result(events, &action_result, beat_sampler, t);
         }
@@ -472,16 +474,15 @@ fn process_midi_input(
     }
 }
 
-/// Parse MIDI message and return normalized value and control command type
+/// Parse MIDI message and return its normalized value
 fn parse_midi_message(
     command: u8,
     data1: u8,
     data2: u8,
     device_name: &str,
     input_state: &mut MidiInputState,
-) -> (f64, Option<ControlCommandType>) {
+) -> f64 {
     let mut value = f64::from(data2);
-    let mut cct: Option<ControlCommandType> = None;
 
     // MIDI command reference:
     // 128-143: Note Off
@@ -511,7 +512,6 @@ fn parse_midi_message(
             // 14-bit value: (MSB << 7) | LSB, range 0-16383
             let combined = (u16::from(data2) << 7) | u16::from(lsb);
             value = (f64::from(combined) / 16383.0).clamp(0.0, 1.0);
-            cct = Some(ControlCommandType::Msb);
         } else if (32..64).contains(&data1) {
             // LSB (32-63) for the MSB at CC-32. 14-bit inputs are bound by their MSB, so a
             // binding on this channel means the device uses it as a standalone 7-bit fader.
@@ -520,49 +520,46 @@ fn parse_midi_message(
             lsb_buffer.insert(data1, data2);
 
             value /= 127.0;
-            cct = Some(ControlCommandType::Lsb);
         } else {
             // Standard 7-bit CC (64-127)
             value /= 127.0;
         }
     } else {
         // Unsupported command type
-        return (0.0, None);
+        return 0.0;
     }
 
-    (value, cct)
+    value
 }
 
-/// Handle the result of a MIDI action
+/// Handle the result of the actions bound to a MIDI input
 fn handle_action_result(
     events: &dyn EventSink,
     result: &ActionResult,
     beat_sampler: &SharedBeatSampler,
     t: u64,
 ) {
-    // Handle beat actions
-    if let Some(action) = result.action {
+    for action in &result.actions {
         let Ok(mut sampler) = beat_sampler.lock() else {
             return;
         };
 
         match action {
             // We want to handle beat matching at the runtime level.
-            BeatMatch(_) => crate::beat::add_user_sample(&mut sampler, events, t),
-            FirstBeat(_) => sampler.set_input(UserBeatInput::FirstBeat { t }),
-            SetTempo(_) => {
+            Action::BeatMatchAction(_) => crate::beat::add_user_sample(&mut sampler, events, t),
+            Action::FirstBeatAction(_) => sampler.set_input(UserBeatInput::FirstBeat { t }),
+            Action::SetTempoAction(_) => {
                 if let Ok(Some(beat)) = project::with_project(|project| Ok(project.live_beat)) {
                     let length_ms = beat.length_ms;
                     sampler.set_input(UserBeatInput::Tempo { length_ms });
                 }
             }
-            _ => {}
+            Action::TileStrengthAction(_) | Action::ColorPaletteAction(_) => {}
         }
+    }
 
-        drop(sampler); // Release lock before emitting
-        if result.modified {
-            events.project_updated();
-        }
+    if result.modified {
+        events.project_updated();
     }
 }
 
@@ -573,13 +570,11 @@ mod tests {
     const NOTE_ON: u8 = 144;
     const CONTROL_CHANGE: u8 = 176;
 
-    fn assert_fader_value(result: (f64, Option<ControlCommandType>), expected: f64) {
-        let (value, cct) = result;
+    fn assert_fader_value(value: f64, expected: f64) {
         assert!(
             (value - expected).abs() < 1e-9,
             "expected {expected}, got {value}"
         );
-        assert!(cct.is_some(), "expected a fader input");
     }
 
     #[test]
@@ -623,6 +618,20 @@ mod tests {
         .collect();
 
         assert_eq!(names, ["APC", "APC #2", "Other"]);
+    }
+
+    #[test]
+    fn own_output_ports_are_not_candidates() {
+        let candidates = name_candidates(vec![
+            ("32:0".to_string(), "APC 32:0".to_string()),
+            (
+                "129:0".to_string(),
+                format!("{OUTPUT_CLIENT_NAME}:dmx-controller-output 129:0"),
+            ),
+        ]);
+
+        let names: Vec<&str> = candidates.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["APC"]);
     }
 
     #[test]

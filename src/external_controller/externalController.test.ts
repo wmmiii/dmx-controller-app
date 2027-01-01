@@ -1,1094 +1,166 @@
-import { create } from '@bufbuild/protobuf';
-import {
-  ControllerBindingsMapSchema,
-  ControllerBindingsMap_ControllerBindingsSchema,
-  InputBindingSchema,
-  InputType,
-} from '@dmx-controller/proto/controller_pb';
-import { SceneSchema } from '@dmx-controller/proto/scene_pb';
+import { ControllerBindings_MidiChannel_InputType as InputType } from '@dmx-controller/proto/controller_pb';
+import { type Project } from '@dmx-controller/proto/project_pb';
 
-import { randomUint64 } from '../util/numberUtils';
 import { createNewProject } from '../util/projectUtils';
 import { getActiveScene } from '../util/sceneUtils';
 
 import {
-  type BindingContext,
-  assignAction,
-  contextName,
-  deleteAction,
+  GLOBAL_INPUTS,
+  type InputId,
+  bindChannel,
+  colorPaletteId,
+  deleteBinding,
   deleteBindings,
-  findBinding,
-  getActionDescription,
-  getAllBindingsForAction,
-  hasAction,
+  findOverlappingBindings,
+  getDeviceBindings,
+  getOrCreateDeviceBindingId,
+  inputContextName,
+  inputIdKey,
+  inputName,
+  inputSceneId,
+  tileStrengthId,
 } from './externalController';
 
-const BINDING_ID = 1n;
-const CHANNEL_NAME = '176, 1';
-const CHANNEL_NAME_2 = '176, 2';
+const CHANNEL = '176, 1';
+const CHANNEL_2 = '176, 2';
+const SCENE_A = 1n;
+const SCENE_B = 2n;
+const TILE = 100n;
+const BEAT_MATCH = GLOBAL_INPUTS.find((id) => id.case === 'beatMatchId')!;
 
 describe('externalController', () => {
-  jest.useFakeTimers().setSystemTime(new Date('2000-01-01'));
+  let project: Project;
+  let device: bigint;
 
-  describe('assignAction', () => {
-    it('should add beat action', () => {
-      const project = createNewProject();
+  const bind = (channel: string, id: InputId, deviceBindingId = device) =>
+    bindChannel(project, deviceBindingId, channel, InputType.BINARY, id);
+  const bound = (deviceBindingId = device) =>
+    getDeviceBindings(project, deviceBindingId).map(
+      (b) => `${b.channel} -> ${inputIdKey(b.id)}`,
+    );
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
+  beforeEach(() => {
+    project = createNewProject();
+    device = getOrCreateDeviceBindingId(project, 'Device').deviceBindingId;
+  });
+
+  describe('getOrCreateDeviceBindingId', () => {
+    it('reuses the ID of a known device', () => {
+      expect(getOrCreateDeviceBindingId(project, 'Device')).toEqual({
+        deviceBindingId: device,
+        created: false,
       });
-
-      assignAction(project, BINDING_ID, CHANNEL_NAME, action);
-
-      expect(
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings[CHANNEL_NAME],
-      ).toEqual(action);
     });
 
-    it('should replace beat action on same channel', () => {
-      const project = createNewProject();
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'firstBeat',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+    it('works on projects without any controller bindings', () => {
+      project.controllerBindings = undefined;
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
+      const { deviceBindingId, created } = getOrCreateDeviceBindingId(
+        project,
+        'Device',
+      );
 
-      assignAction(project, BINDING_ID, CHANNEL_NAME, action);
-
-      const bindings =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toEqual(action);
-    });
-
-    it('should allow multiple channels to have the same action', () => {
-      const project = createNewProject();
-
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
-
-      // Assign to first channel
-      assignAction(project, BINDING_ID, CHANNEL_NAME, action);
-
-      // Assign same action to second channel
-      assignAction(project, BINDING_ID, CHANNEL_NAME_2, action);
-
-      // Both channels should have the action
-      const bindings =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toEqual(action);
-      expect(bindings?.[CHANNEL_NAME_2]).toEqual(action);
-    });
-
-    it('should add scene-specific action', () => {
-      const tileId = randomUint64();
-      const project = createNewProject();
-
-      const action = create(InputBindingSchema, {
-        inputType: InputType.CONTINUOUS,
-        action: {
-          case: 'tileStrength',
-          value: { tileId },
-        },
-      });
-
-      assignAction(project, BINDING_ID, CHANNEL_NAME, action);
-
-      const scene = getActiveScene(project);
-      expect(
-        scene.controllerBindings?.bindings[BINDING_ID.toString()]?.bindings[
-          CHANNEL_NAME
-        ],
-      ).toEqual(action);
+      expect(created).toBe(true);
+      expect(getDeviceBindings(project, deviceBindingId)).toEqual([]);
     });
   });
 
-  describe('hasAction', () => {
-    it('should have beat action', () => {
-      const project = createNewProject();
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+  describe('bindChannel', () => {
+    it('stores the channel, its type, and a matching action', () => {
+      const id = tileStrengthId(SCENE_A, TILE);
+      bindChannel(project, device, CHANNEL, InputType.CONTINUOUS, id);
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
+      const [binding] = getDeviceBindings(project, device);
+      expect(binding).toMatchObject({
+        channel: CHANNEL,
+        type: InputType.CONTINUOUS,
         action: {
-          case: 'beatMatch',
-          value: {},
+          case: 'tileStrengthAction',
+          value: { invert: false, hold: false },
         },
       });
-
-      expect(hasAction(project, BINDING_ID, action)).toBeTruthy();
+      expect(inputIdKey(binding.id)).toBe(inputIdKey(id));
     });
 
-    it('should have palette action', () => {
-      const paletteId = randomUint64();
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'colorPalette',
-                    value: { paletteId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+    it('allows several channels to trigger the same input', () => {
+      bind(CHANNEL, BEAT_MATCH);
+      bind(CHANNEL_2, BEAT_MATCH);
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'colorPalette',
-          value: { paletteId },
-        },
-      });
-
-      expect(hasAction(project, BINDING_ID, action)).toBeTruthy();
+      expect(bound()).toEqual([
+        `${CHANNEL} -> beatMatchId`,
+        `${CHANNEL_2} -> beatMatchId`,
+      ]);
     });
 
-    it('should have tile action', () => {
-      const tileId = randomUint64();
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+    it('replaces what the channel triggered in the same scene', () => {
+      const palette = colorPaletteId(SCENE_A, 5n);
+      bind(CHANNEL, tileStrengthId(SCENE_A, TILE));
+      bind(CHANNEL, palette);
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.CONTINUOUS,
-        action: {
-          case: 'tileStrength',
-          value: { tileId },
-        },
-      });
-
-      expect(hasAction(project, BINDING_ID, action)).toBeTruthy();
+      expect(bound()).toEqual([`${CHANNEL} -> ${inputIdKey(palette)}`]);
     });
 
-    it('should return true when action exists on any channel', () => {
-      const project = createNewProject();
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+    it('keeps what the channel triggers in other scenes', () => {
+      bind(CHANNEL, tileStrengthId(SCENE_A, TILE));
+      bind(CHANNEL, tileStrengthId(SCENE_B, TILE));
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
+      expect(bound()).toHaveLength(2);
+    });
 
-      expect(hasAction(project, BINDING_ID, action)).toBeTruthy();
+    it('replaces scene bindings when binding a global input', () => {
+      bind(CHANNEL, tileStrengthId(SCENE_A, TILE));
+      bind(CHANNEL, tileStrengthId(SCENE_B, TILE));
+      bind(CHANNEL, BEAT_MATCH);
+
+      expect(bound()).toEqual([`${CHANNEL} -> beatMatchId`]);
     });
   });
 
-  describe('deleteAction', () => {
-    it('should delete only the specified channel binding', () => {
-      const project = createNewProject();
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+  it('finds only bindings that can be active at the same time', () => {
+    bind(CHANNEL, tileStrengthId(SCENE_A, TILE));
+    bind(CHANNEL_2, BEAT_MATCH);
 
-      // Delete from first channel only
-      deleteAction(project, BINDING_ID, CHANNEL_NAME);
+    const overlapping = (channel: string, id: InputId) =>
+      findOverlappingBindings(project, device, channel, id).length;
 
-      const bindings =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toBeUndefined();
-      expect(bindings?.[CHANNEL_NAME_2]).toBeDefined();
-    });
-
-    it('should delete from scene bindings', () => {
-      const tileId = randomUint64();
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      deleteAction(project, BINDING_ID, CHANNEL_NAME);
-
-      const bindings =
-        scene.controllerBindings?.bindings[BINDING_ID.toString()]?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toBeUndefined();
-    });
+    expect(overlapping(CHANNEL, colorPaletteId(SCENE_A, 5n))).toBe(1);
+    expect(overlapping(CHANNEL, colorPaletteId(SCENE_B, 5n))).toBe(0);
+    expect(overlapping(CHANNEL, BEAT_MATCH)).toBe(1);
+    expect(overlapping(CHANNEL_2, colorPaletteId(SCENE_B, 5n))).toBe(1);
   });
 
-  describe('getAllBindingsForAction', () => {
-    it('should return all channels with the action', () => {
-      const project = createNewProject();
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+  it('deletes a single binding', () => {
+    bind(CHANNEL, BEAT_MATCH);
+    bind(CHANNEL_2, BEAT_MATCH);
 
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
+    const [first] = getDeviceBindings(project, device);
+    deleteBinding(project, device, first.inputBindingId);
 
-      const result = getAllBindingsForAction(project, action);
-
-      expect(result).toHaveLength(2);
-      expect(result).toContainEqual({
-        bindingId: BINDING_ID,
-        channel: CHANNEL_NAME,
-        context: { type: 'live_page' },
-      });
-      expect(result).toContainEqual({
-        bindingId: BINDING_ID,
-        channel: CHANNEL_NAME_2,
-        context: { type: 'live_page' },
-      });
-    });
-
-    it('should include bindings from both global and scene contexts', () => {
-      const tileId = randomUint64();
-      const project = createNewProject();
-
-      // Add global binding
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      // Add scene binding
-      const scene = getActiveScene(project);
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      const action = create(InputBindingSchema, {
-        inputType: InputType.CONTINUOUS,
-        action: {
-          case: 'tileStrength',
-          value: { tileId },
-        },
-      });
-
-      const result = getAllBindingsForAction(project, action);
-
-      expect(result).toHaveLength(2);
-      const sceneId = project.activeScene;
-      expect(result).toContainEqual({
-        bindingId: BINDING_ID,
-        channel: CHANNEL_NAME,
-        context: { type: 'live_page' },
-      });
-      expect(result).toContainEqual({
-        bindingId: BINDING_ID,
-        channel: CHANNEL_NAME_2,
-        context: { type: 'scene', sceneId },
-      });
-    });
-
-    it('should not include bindings with different actions', () => {
-      const project = createNewProject();
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'firstBeat',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      const action = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
-
-      const result = getAllBindingsForAction(project, action);
-
-      expect(result).toHaveLength(1);
-      expect(result[0]).toEqual({
-        bindingId: BINDING_ID,
-        channel: CHANNEL_NAME,
-        context: { type: 'live_page' },
-      });
-    });
+    expect(bound()).toEqual([`${CHANNEL_2} -> beatMatchId`]);
   });
 
-  describe('deleteBindings', () => {
-    it('should delete tile bindings from global context', () => {
-      const tileId = randomUint64();
-      const project = createNewProject();
+  it('deletes matching bindings from every device', () => {
+    const other = getOrCreateDeviceBindingId(project, 'Other').deviceBindingId;
+    bind(CHANNEL, tileStrengthId(SCENE_A, TILE));
+    bind(CHANNEL_2, BEAT_MATCH);
+    bind(CHANNEL, tileStrengthId(SCENE_A, TILE), other);
+    bind(CHANNEL_2, tileStrengthId(SCENE_B, TILE), other);
 
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
+    deleteBindings(project, (id) => inputSceneId(id) === SCENE_A);
 
-      deleteBindings(
-        project,
-        (action) =>
-          action.case === 'tileStrength' && action.value.tileId === tileId,
-      );
-
-      const bindings =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toBeUndefined();
-      expect(bindings?.[CHANNEL_NAME_2]).toBeDefined(); // Beat match should remain
-    });
-
-    it('should delete tile bindings from scene context', () => {
-      const tileId = randomUint64();
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      deleteBindings(
-        project,
-        (action) =>
-          action.case === 'tileStrength' && action.value.tileId === tileId,
-      );
-
-      const bindings =
-        scene.controllerBindings?.bindings[BINDING_ID.toString()]?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toBeUndefined();
-    });
-
-    it('should delete tile bindings from multiple controllers', () => {
-      const tileId = randomUint64();
-      const BINDING_ID_2 = 2n;
-      const project = createNewProject();
-
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-          [BINDING_ID_2.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      deleteBindings(
-        project,
-        (action) =>
-          action.case === 'tileStrength' && action.value.tileId === tileId,
-      );
-
-      const bindings1 =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      const bindings2 =
-        project.livePageControllerBindings?.bindings[BINDING_ID_2.toString()]
-          ?.bindings;
-      expect(bindings1?.[CHANNEL_NAME]).toBeUndefined();
-      expect(bindings2?.[CHANNEL_NAME]).toBeUndefined();
-    });
-
-    it('should not delete bindings for different tiles', () => {
-      const tileId1 = randomUint64();
-      const tileId2 = randomUint64();
-      const project = createNewProject();
-
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId: tileId1 },
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId: tileId2 },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      deleteBindings(
-        project,
-        (action) =>
-          action.case === 'tileStrength' && action.value.tileId === tileId1,
-      );
-
-      const bindings =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toBeUndefined();
-      expect(bindings?.[CHANNEL_NAME_2]).toBeDefined(); // tileId2 should remain
-    });
-
-    it('should delete tile bindings from all scenes', () => {
-      const tileId = randomUint64();
-      const sceneId2 = randomUint64();
-      const project = createNewProject();
-      const scene1 = getActiveScene(project);
-
-      // Add binding in scene 1
-      scene1.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'tileStrength',
-                    value: { tileId },
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      // Create scene 2 with binding
-      project.scenes[sceneId2.toString()] = create(SceneSchema, {
-        name: 'Scene 2',
-        controllerBindings: create(ControllerBindingsMapSchema, {
-          bindings: {
-            [BINDING_ID.toString()]: create(
-              ControllerBindingsMap_ControllerBindingsSchema,
-              {
-                bindings: {
-                  [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                    inputType: InputType.CONTINUOUS,
-                    action: {
-                      case: 'tileStrength',
-                      value: { tileId },
-                    },
-                  }),
-                },
-              },
-            ),
-          },
-        }),
-      });
-
-      deleteBindings(
-        project,
-        (action) =>
-          action.case === 'tileStrength' && action.value.tileId === tileId,
-      );
-
-      const bindings1 =
-        scene1.controllerBindings?.bindings[BINDING_ID.toString()]?.bindings;
-      const scene2 = project.scenes[sceneId2.toString()];
-      const bindings2 =
-        scene2?.controllerBindings?.bindings[BINDING_ID.toString()]?.bindings;
-
-      expect(bindings1?.[CHANNEL_NAME]).toBeUndefined();
-      expect(bindings2?.[CHANNEL_NAME_2]).toBeUndefined();
-    });
-
-    it('should delete all bindings matching predicate', () => {
-      const project = createNewProject();
-
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-                [CHANNEL_NAME_2]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'firstBeat',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      // Delete all beat-related actions
-      deleteBindings(
-        project,
-        (action) => action.case === 'beatMatch' || action.case === 'firstBeat',
-      );
-
-      const bindings =
-        project.livePageControllerBindings?.bindings[BINDING_ID.toString()]
-          ?.bindings;
-      expect(bindings?.[CHANNEL_NAME]).toBeUndefined();
-      expect(bindings?.[CHANNEL_NAME_2]).toBeUndefined();
-    });
+    expect(bound()).toEqual([`${CHANNEL_2} -> beatMatchId`]);
+    expect(bound(other)).toEqual([
+      `${CHANNEL_2} -> ${inputIdKey(tileStrengthId(SCENE_B, TILE))}`,
+    ]);
   });
 
-  describe('contextName', () => {
-    it('should return name for live page context', () => {
-      const project = createNewProject();
-      const context: BindingContext = { type: 'live_page' };
+  it('names inputs after what they control', () => {
+    const scene = getActiveScene(project);
+    const id = colorPaletteId(project.activeScene, scene.colorPalettes[0].id);
 
-      expect(contextName(project, context)).toBe('Live page');
-    });
-
-    it('should return name for scene context', () => {
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-      scene.name = 'Test Scene';
-
-      const context: BindingContext = {
-        type: 'scene',
-        sceneId: project.activeScene,
-      };
-
-      expect(contextName(project, context)).toBe('Scene "Test Scene"');
-    });
-  });
-
-  describe('findBinding', () => {
-    it('should find binding in current context', () => {
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-
-      const binding = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
-
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: binding,
-              },
-            },
-          ),
-        },
-      });
-
-      const context: BindingContext = {
-        type: 'scene',
-        sceneId: project.activeScene,
-      };
-
-      const result = findBinding(project, BINDING_ID, CHANNEL_NAME, context);
-
-      expect(result).toEqual(binding);
-    });
-
-    it('should find binding in parent context (inheritance)', () => {
-      const project = createNewProject();
-
-      const binding = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
-
-      // Add binding to live page (parent of scene)
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: binding,
-              },
-            },
-          ),
-        },
-      });
-
-      // Search from scene context
-      const context: BindingContext = {
-        type: 'scene',
-        sceneId: project.activeScene,
-      };
-
-      const result = findBinding(project, BINDING_ID, CHANNEL_NAME, context);
-
-      expect(result).toEqual(binding);
-    });
-
-    it('should return scene binding over live page binding (override)', () => {
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-
-      const livePageBinding = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'beatMatch',
-          value: {},
-        },
-      });
-
-      const sceneBinding = create(InputBindingSchema, {
-        inputType: InputType.BINARY,
-        action: {
-          case: 'firstBeat',
-          value: {},
-        },
-      });
-
-      // Add binding to live page
-      project.livePageControllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: livePageBinding,
-              },
-            },
-          ),
-        },
-      });
-
-      // Add different binding to scene (should override)
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: sceneBinding,
-              },
-            },
-          ),
-        },
-      });
-
-      const context: BindingContext = {
-        type: 'scene',
-        sceneId: project.activeScene,
-      };
-
-      const result = findBinding(project, BINDING_ID, CHANNEL_NAME, context);
-
-      expect(result).toEqual(sceneBinding);
-    });
-
-    it('should return null when binding not found', () => {
-      const project = createNewProject();
-
-      const context: BindingContext = {
-        type: 'scene',
-        sceneId: project.activeScene,
-      };
-
-      const result = findBinding(project, BINDING_ID, CHANNEL_NAME, context);
-
-      expect(result).toBeNull();
-    });
-  });
-
-  describe('getActionDescription', () => {
-    it('should return description for beatMatch action', () => {
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'beatMatch',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      const result = getActionDescription(
-        project,
-        project.activeScene,
-        BINDING_ID,
-        CHANNEL_NAME,
-      );
-
-      expect(result).toBe('Samples the beat during beat-matching.');
-    });
-
-    it('should return description for firstBeat action', () => {
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.BINARY,
-                  action: {
-                    case: 'firstBeat',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      const result = getActionDescription(
-        project,
-        project.activeScene,
-        BINDING_ID,
-        CHANNEL_NAME,
-      );
-
-      expect(result).toBe('Sets the first beat in a bar.');
-    });
-
-    it('should return description for setTempo action', () => {
-      const project = createNewProject();
-      const scene = getActiveScene(project);
-
-      scene.controllerBindings = create(ControllerBindingsMapSchema, {
-        bindings: {
-          [BINDING_ID.toString()]: create(
-            ControllerBindingsMap_ControllerBindingsSchema,
-            {
-              bindings: {
-                [CHANNEL_NAME]: create(InputBindingSchema, {
-                  inputType: InputType.CONTINUOUS,
-                  action: {
-                    case: 'setTempo',
-                    value: {},
-                  },
-                }),
-              },
-            },
-          ),
-        },
-      });
-
-      const result = getActionDescription(
-        project,
-        project.activeScene,
-        BINDING_ID,
-        CHANNEL_NAME,
-      );
-
-      expect(result).toBe('Sets the absolute BPM.');
-    });
-
-    it('should return null when no binding found', () => {
-      const project = createNewProject();
-
-      const result = getActionDescription(
-        project,
-        project.activeScene,
-        BINDING_ID,
-        CHANNEL_NAME,
-      );
-
-      expect(result).toBeNull();
-    });
-
-    it('should return null when scene not found', () => {
-      const project = createNewProject();
-
-      const result = getActionDescription(
-        project,
-        999n,
-        BINDING_ID,
-        CHANNEL_NAME,
-      );
-
-      expect(result).toBeNull();
-    });
+    expect(inputName(project, BEAT_MATCH)).toBe('Tap to learn beat');
+    expect(inputContextName(project, BEAT_MATCH)).toBe('Global');
+    expect(inputName(project, id)).toBe('Switch to palette "Default"');
+    expect(inputContextName(project, id)).toBe('Scene "Default scene"');
   });
 });

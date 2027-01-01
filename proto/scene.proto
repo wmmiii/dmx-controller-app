@@ -85,12 +85,10 @@ message Scene {
   uint32 color_palette_transition_duration_ms = 5;
   uint64 color_palette_start_transition = 6;
   ColorPalette last_color_palette = 15;
+
   reserved 9; // uint64 last_active_color_palette = 9 [deprecated = true];
   reserved 10;
-
-  // Controller bindings for this scene
-  ControllerBindingsMap controller_bindings = 14;
-
+  reserved 14; // ControllerBindingsMap controller_bindings = 14;
   reserved 11; // repeated Tile components = 11 [deprecated = true];
   reserved 12; // repeated ComponentRow rows = 12 [deprecated = true];
   reserved 3; // uint32 deprecated_active_color_palette = 3 [deprecated = true];

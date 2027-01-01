@@ -157,10 +157,41 @@ th {
 
   main {
     position: relative;
+    display: flex;
     flex: 1;
+    flex-direction: row;
     overflow-y: auto;
     background-color: var(--col-bg);
     border-radius: var(--space-1);
+
+    .content {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* Lets dialogs size themselves with cqw/cqh, since they don't fill the window. */
+    .dialogs {
+      position: absolute;
+      z-index: var(--z-index-modal);
+      pointer-events: none;
+      inset: 0;
+      container-type: size;
+
+      > * {
+        pointer-events: auto;
+      }
+    }
+
+    .controller-panel {
+      flex-shrink: 1;
+      width: 0;
+      transition: var(--transition-fast) width ease-out;
+
+      &.open {
+        width: 30em;
+      }
+    }
   }
 
   footer {

@@ -1,5 +1,4 @@
 import type { ColorPalette } from '@dmx-controller/proto/color_pb';
-import { InputBinding } from '@dmx-controller/proto/controller_pb';
 import clsx from 'clsx';
 import { useContext } from 'react';
 import { BiCog, BiTrash } from 'react-icons/bi';
@@ -8,9 +7,7 @@ import { ProjectContext } from '../contexts/ProjectContext';
 import { colorToHex } from '../util/colorUtil';
 import { selectable } from '../util/selectable';
 
-import { BindingContext } from '../external_controller/externalController';
 import { Button, IconButton } from './Button';
-import { ControllerConnection } from './ControllerConnection';
 import { EditableText, TextInput } from './Input';
 import styles from './Palette.module.css';
 import { PalettePopover } from './PalettePopover';
@@ -22,10 +19,6 @@ interface PaletteSwatchProps {
   onClick: () => void;
   onDelete: () => void;
   className?: string;
-  binding?: {
-    action: InputBinding;
-    context: BindingContext;
-  };
 }
 
 export function PaletteSwatch({
@@ -35,7 +28,6 @@ export function PaletteSwatch({
   onClick,
   onDelete,
   className,
-  binding,
 }: PaletteSwatchProps) {
   const { save, update } = useContext(ProjectContext);
 
@@ -78,13 +70,6 @@ export function PaletteSwatch({
                   update();
                 }}
               />
-              {binding && (
-                <ControllerConnection
-                  title="Switch to color palette"
-                  context={binding.context}
-                  action={binding.action}
-                />
-              )}
             </>
           }
         >

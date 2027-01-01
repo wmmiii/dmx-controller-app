@@ -1,6 +1,9 @@
 import { Project } from '@dmx-controller/proto/project_pb';
 import {
+  DependencyList,
+  Dispatch,
   JSX,
+  SetStateAction,
   createContext,
   useCallback,
   useContext,
@@ -9,8 +12,11 @@ import {
   useState,
 } from 'react';
 
-import { Button } from '../components/Button';
-import { Modal } from '../components/Modal';
+import {
+  type ControllerChannel,
+  type InputId,
+  getOrCreateDeviceBindingId,
+} from '../external_controller/externalController';
 import {
   MidiPortCandidate,
   addConnectionStatusListener,
@@ -21,20 +27,17 @@ import {
   removeConnectionStatusListener,
   removeMidiListener,
 } from '../system_interfaces/midi';
-import { randomUint64 } from '../util/numberUtils';
 
-import styles from './ControllerContext.module.css';
 import { ProjectContext } from './ProjectContext';
 
-export type ControllerChannel = string;
 export type ControlCommandType = 'msb' | 'lsb' | '7-bit' | null;
 
-interface ConnectedDevice {
+export interface ConnectedDevice {
   name: string;
   bindingId: bigint;
 }
 
-type Listener = (
+export type ControllerListener = (
   _project: Project,
   _bindingId: bigint,
   _channel: ControllerChannel,
@@ -44,11 +47,36 @@ type Listener = (
 
 export const ControllerContext = createContext({
   connectedDevices: [] as ConnectedDevice[],
-  connect: () => {},
-  disconnect: (_deviceName: string) => {},
-  addListener: (_listener: Listener) => {},
-  removeListener: (_listener: Listener) => {},
+  connect: async (_candidate: MidiPortCandidate) => {},
+  disconnect: async (_deviceName: string) => {},
+  addListener: (_listener: ControllerListener) => {},
+  removeListener: (_listener: ControllerListener) => {},
+  panelOpen: false,
+  setPanelOpen: (() => {}) as Dispatch<SetStateAction<boolean>>,
+  // Inputs that the components on screen offer for binding, newest first.
+  availableBindings: [] as InputId[],
+  setAvailableBindings: (() => {}) as Dispatch<SetStateAction<InputId[]>>,
 });
+
+/** Offers inputs in the controller panel while the calling component is mounted. */
+export function useAvailableBindings(ids: InputId[], deps: DependencyList) {
+  const { setAvailableBindings } = useContext(ControllerContext);
+
+  useEffect(() => {
+    setAvailableBindings((prev) => [...ids, ...prev]);
+    return () =>
+      setAvailableBindings((prev) => prev.filter((id) => !ids.includes(id)));
+  }, [setAvailableBindings, ...deps]);
+}
+
+export function useControllerListener(listener: ControllerListener) {
+  const { addListener, removeListener } = useContext(ControllerContext);
+
+  useEffect(() => {
+    addListener(listener);
+    return () => removeListener(listener);
+  }, [addListener, removeListener, listener]);
+}
 
 interface ControllerProviderImplProps {
   children: React.ReactNode;
@@ -57,11 +85,14 @@ interface ControllerProviderImplProps {
 export function ControllerProvider({
   children,
 }: ControllerProviderImplProps): JSX.Element {
-  const { project, loadCount, save } = useContext(ProjectContext);
+  const { project, getLatestProject, loadCount, save } =
+    useContext(ProjectContext);
   const projectRef = useRef<Project>(project);
   useEffect(() => {
     projectRef.current = project;
   }, [project]);
+  const [availableBindings, setAvailableBindings] = useState<InputId[]>([]);
+  const [panelOpen, setPanelOpen] = useState(false);
 
   const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>(
     [],
@@ -71,63 +102,38 @@ export function ControllerProvider({
     connectedDevicesRef.current = connectedDevices;
   }, [connectedDevices]);
 
-  const [candidateList, setCandidateList] = useState<
-    MidiPortCandidate[] | null
-  >(null);
-  const inputListeners = useRef<Array<Listener>>([]);
+  const inputListeners = useRef<Array<ControllerListener>>([]);
 
-  const connect = useCallback(async () => {
-    setCandidateList(await listMidiInputs());
-  }, []);
+  const connect = async (candidate: MidiPortCandidate) => {
+    const { name } = candidate;
+    const { deviceBindingId: bindingId, created } = getOrCreateDeviceBindingId(
+      getLatestProject(),
+      name,
+    );
+    if (created) {
+      save(`Connect MIDI controller "${name}".`);
+    }
+    await connectMidi(candidate);
 
-  const disconnectDevice = useCallback(
-    async (deviceName: string) => {
-      await disconnectMidi({ id: '', name: deviceName });
-      setConnectedDevices((prev) => prev.filter((d) => d.name !== deviceName));
+    setConnectedDevices((prev) =>
+      prev.some((d) => d.name === name) ? prev : [...prev, { name, bindingId }],
+    );
+  };
 
-      // Remove from controllerToBinding so it won't auto-reconnect
-      const mapping = project.controllerMapping;
-      if (mapping) {
-        const bindingId = mapping.controllerToBinding[deviceName];
-        delete mapping.controllerToBinding[deviceName];
-        if (bindingId !== undefined) {
-          delete mapping.bindingNames[bindingId.toString()];
-        }
-        save(`Disconnect MIDI controller "${deviceName}".`);
-      }
-    },
-    [project, save],
-  );
+  // The device stays registered so that its bindings apply when it reconnects.
+  const disconnect = async (deviceName: string) => {
+    await disconnectMidi({ id: '', name: deviceName });
+    setConnectedDevices((prev) => prev.filter((d) => d.name !== deviceName));
+  };
 
-  // Helper to get or create a bindingId for a controller name
-  const getOrCreateBindingId = useCallback(
-    (
-      controllerMapping: NonNullable<Project['controllerMapping']>,
-      name: string,
-    ): bigint => {
-      const existingBindingId = controllerMapping.controllerToBinding[name];
-      if (existingBindingId !== undefined) {
-        return existingBindingId;
-      }
-      const newBindingId = randomUint64();
-      controllerMapping.controllerToBinding[name] = newBindingId;
-      controllerMapping.bindingNames[newBindingId.toString()] = name;
-      return newBindingId;
-    },
-    [],
-  );
-
-  // Auto-reconnect on load: any device in controllerToBinding is eligible
+  // Auto-reconnect on load: any device in deviceNameToBinding is eligible
   useEffect(() => {
     (async () => {
       setConnectedDevices([]);
 
-      const controllerMapping = project.controllerMapping;
-      if (!controllerMapping) {
-        return;
-      }
-
-      const knownNames = Object.keys(controllerMapping.controllerToBinding);
+      const deviceNameToBinding =
+        project.controllerBindings?.deviceNameToBinding ?? {};
+      const knownNames = Object.keys(deviceNameToBinding);
       if (knownNames.length === 0) {
         return;
       }
@@ -139,8 +145,7 @@ export function ControllerProvider({
         const candidate = availableDevices.find((c) => c.name === name);
         if (candidate) {
           await connectMidi(candidate);
-          const bindingId = controllerMapping.controllerToBinding[name];
-          newConnected.push({ name, bindingId });
+          newConnected.push({ name, bindingId: deviceNameToBinding[name] });
         }
       }
 
@@ -153,24 +158,22 @@ export function ControllerProvider({
   // Listen for MIDI connection status changes from Tauri backend
   useEffect(() => {
     const listener = (deviceName: string, connected: boolean) => {
-      const controllerMapping = project.controllerMapping;
+      if (!connected) {
+        setConnectedDevices((prev) =>
+          prev.filter((d) => d.name !== deviceName),
+        );
+        return;
+      }
 
-      if (controllerMapping) {
-        if (connected) {
-          const bindingId = controllerMapping.controllerToBinding[deviceName];
-          if (bindingId !== undefined) {
-            setConnectedDevices((prev) => {
-              if (prev.some((d) => d.name === deviceName)) {
-                return prev;
-              }
-              return [...prev, { name: deviceName, bindingId }];
-            });
+      const bindingId =
+        project.controllerBindings?.deviceNameToBinding[deviceName];
+      if (bindingId !== undefined) {
+        setConnectedDevices((prev) => {
+          if (prev.some((d) => d.name === deviceName)) {
+            return prev;
           }
-        } else {
-          setConnectedDevices((prev) =>
-            prev.filter((d) => d.name !== deviceName),
-          );
-        }
+          return [...prev, { name: deviceName, bindingId }];
+        });
       }
     };
 
@@ -244,7 +247,8 @@ export function ControllerProvider({
         return;
       }
 
-      inputListeners.current.forEach((l) =>
+      // Copied because listeners may remove themselves.
+      [...inputListeners.current].forEach((l) =>
         l(
           projectRef.current,
           device.bindingId,
@@ -260,10 +264,10 @@ export function ControllerProvider({
     return () => removeMidiListener(listener);
   }, [inputListeners, projectRef, connectedDevicesRef]);
 
-  const addListener = useCallback((listener: Listener) => {
+  const addListener = useCallback((listener: ControllerListener) => {
     inputListeners.current.push(listener);
   }, []);
-  const removeListener = useCallback((listener: Listener) => {
+  const removeListener = useCallback((listener: ControllerListener) => {
     const index = inputListeners.current.indexOf(listener);
     if (index >= 0) {
       inputListeners.current.splice(index, 1);
@@ -271,92 +275,20 @@ export function ControllerProvider({
   }, []);
 
   return (
-    <>
-      <ControllerContext.Provider
-        value={{
-          connectedDevices,
-          connect,
-          disconnect: disconnectDevice,
-          addListener,
-          removeListener,
-        }}
-      >
-        {children}
-      </ControllerContext.Provider>
-      {candidateList && (
-        <ControllerSelectionDialog
-          candidateList={candidateList}
-          connectedDevices={connectedDevices}
-          setCandidate={async (candidate) => {
-            if (candidate) {
-              const name = candidate.name;
-              const controllerMapping = project.controllerMapping!;
-
-              // Get or create binding ID (also adds to controllerToBinding)
-              const bindingId = getOrCreateBindingId(controllerMapping, name);
-
-              save('Connect MIDI controller.');
-              await connectMidi(candidate);
-
-              setConnectedDevices((prev) => {
-                if (prev.some((d) => d.name === name)) {
-                  return prev;
-                }
-                return [...prev, { name, bindingId }];
-              });
-            }
-            setCandidateList(null);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-interface ControllerSelectionDialogProps {
-  candidateList: MidiPortCandidate[];
-  connectedDevices: ConnectedDevice[];
-  setCandidate: (portCandidate: MidiPortCandidate | null) => void;
-}
-
-function ControllerSelectionDialog({
-  candidateList,
-  connectedDevices,
-  setCandidate,
-}: ControllerSelectionDialogProps) {
-  return (
-    <Modal
-      title="Select Midi device"
-      bodyClass={styles.deviceSelect}
-      onClose={() => setCandidate(null)}
+    <ControllerContext.Provider
+      value={{
+        connectedDevices,
+        connect,
+        disconnect,
+        addListener,
+        removeListener,
+        panelOpen,
+        setPanelOpen,
+        availableBindings,
+        setAvailableBindings,
+      }}
     >
-      <div>
-        Select a MIDI device to connect. You can connect multiple devices
-        simultaneously.
-      </div>
-      <div>
-        Once a device is selected you may map MIDI inputs to actions. Simply:
-        <ol>
-          <li>Click on the MIDI button associated with the action.</li>
-          <li>Move the input on your MIDI device.</li>
-          <li>Your input is now bound! 🎉</li>
-        </ol>
-        To remove a mapping, just click on the MIDI button associated with the
-        action again to unmap.
-      </div>
-      {candidateList.map((c, i) => {
-        const isConnected = connectedDevices.some((d) => d.name === c.name);
-        return (
-          <Button
-            key={i}
-            onClick={() => setCandidate(c)}
-            disabled={isConnected}
-          >
-            {c.name}
-            {isConnected ? ' (connected)' : ''}
-          </Button>
-        );
-      })}
-    </Modal>
+      {children}
+    </ControllerContext.Provider>
   );
 }

@@ -2,65 +2,81 @@ syntax = "proto3";
 
 package dmx_controller;
 
-message ControllerMapping {
-  // Map from controller name (as reported by OS) to a stable controller ID.
-  // Devices present in this map will auto-reconnect when plugged in.
-  map<string, uint64> controller_to_binding = 3;
-
-  map<uint64, string> binding_names = 4;
-
-  reserved 1; // map<string, Controller> controllers = 1;
-  reserved 2; // was: string last_controller_name = 2;
-  reserved 5; // was: repeated string last_controller_names = 5;
-}
-
-// Map from controller ID to bindings for all controllers in a context
-// This abstracts the common pattern of map<uint64, ControllerBindings>
-message ControllerBindingsMap {
-  // Controller input bindings for a specific controller in a specific context
-  message ControllerBindings {
-    // Map from MIDI channel string (e.g., "176, 1") to binding
-    map<string, InputBinding> bindings = 1;
+message ControllerBindings {
+  message MidiChannel {
+    // Type of MIDI input for behavior differentiation
+    enum InputType {
+      UNSPECIFIED = 0;
+      BINARY = 1;     // Binary on/off, for toggling
+      CONTINUOUS = 2; // Continuous value, for direct control
+    }
+    
+    // May need to change. This represents both the input message from the controller as well as which MIDI "channel" to which it should be output.
+    string channel_id = 1;
+    InputType type = 2;
   }
 
-  // Map from controller ID (stable identifier) to that controller's bindings
-  map<uint64, ControllerBindings> bindings = 1;
-}
+  message BeatMatchId {}
+  message BeatMatchAction {}
 
-// Binding of a MIDI input to an action
-message InputBinding {
-  InputType input_type = 1;
+  message FirstBeatId {}
+  message FirstBeatAction {}
 
-  oneof action {
-    // Global actions (typically in live_page_global)
-    BeatMatchAction beat_match = 2;
-    FirstBeatAction first_beat = 3;
-    SetTempoAction set_tempo = 4;
+  message SetTempoId {}
+  message SetTempoAction {}
 
-    // Scene-specific actions (typically in live_page_scenes)
-    TileStrengthAction tile_strength = 5;
-    ColorPaletteAction color_palette = 6;
-
-    // Future: show-specific, patch-specific, etc.
+  message TileStrengthId {
+    uint64 scene_id = 1;
+    uint64 tile_id = 2;
   }
+  message TileStrengthAction {
+    bool invert = 2;
+    bool hold = 3;
+  }
+
+  message ColorPaletteId {
+    uint64 scene_id = 1;
+    uint64 palette_id = 2;
+  }
+  message ColorPaletteAction {}
+
+  message InputBinding {
+    oneof binding {
+      MidiChannel midi_channel = 1;
+    }
+
+    oneof id {
+      BeatMatchId beat_match_id = 101;
+      FirstBeatId first_beat_id = 102;
+      SetTempoId set_tempo_id = 103;
+      TileStrengthId tile_strength_id = 104;
+      ColorPaletteId color_palette_id = 105;
+    }
+
+    oneof action {
+      BeatMatchAction beat_match_action = 201;
+      FirstBeatAction first_beat_action = 202;
+      SetTempoAction set_tempo_action = 203;
+      TileStrengthAction tile_strength_action = 204;
+      ColorPaletteAction color_palette_action = 205;
+    }
+  }
+
+  message DeviceBinding {
+    ControllerModel controller_model = 1;
+    map<uint64, InputBinding> input_bindings = 2;
+  }
+
+  // OS reported name to stable controller ID. Allows different OS's to use the
+  // same controller mapping even if the drivers register different names.
+  map<string, uint64> device_name_to_binding = 1;
+  map<uint64, DeviceBinding> device_bindings = 2;
 }
 
-// Type of MIDI input for behavior differentiation
-enum InputType {
-  UNSPECIFIED = 0;
-  BINARY = 1;     // Binary on/off, for toggling
-  CONTINUOUS = 2; // Continuous value, for direct control
+enum ControllerModel {
+  CONTROLLER_MODEL_GENERIC = 0;
+  CONTROLLER_MODEL_AKAI_APC_KEY_25_MK2 = 1;
+  CONTROLLER_MODEL_AKAI_APC40_MK2 = 2;
+  CONTROLLER_MODEL_BEHRINGER_X_TOUCH_COMPACT = 3;
+  CONTROLLER_MODEL_DDJ_FLX4 = 4;
 }
-
-message BeatMatchAction {}
-message FirstBeatAction {}
-message SetTempoAction {}
-
-// :)
-message TileStrengthAction {
-  uint64 tile_id = 1;
-  bool invert = 2;
-  bool hold = 3;
-}
-
-message ColorPaletteAction { uint64 palette_id = 1; }
